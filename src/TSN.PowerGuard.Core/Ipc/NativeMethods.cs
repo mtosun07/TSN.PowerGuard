@@ -1,0 +1,13 @@
+﻿using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+namespace TSN.PowerGuard.Ipc
+{
+    internal static class NativeMethods
+    {
+        [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool GetNamedPipeClientSessionId(SafePipeHandle pipe, out uint sessionId);
+    }
+}

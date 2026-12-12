@@ -1,0 +1,202 @@
+﻿; Setup script of TSN PowerGuard for Inno Setup 6.
+;
+; Build the solution in the Release configuration first, then compile this
+; script:
+;
+;   dotnet build TSN.PowerGuard.sln -c Release
+;   iscc installer\TSN.PowerGuard.iss
+;
+; The setup file is written to installer\Output.
+
+#define AppName "TSN PowerGuard"
+#define AppPublisher "Mustafa Tosun"
+#define AppExe "TSN.PowerGuard.exe"
+#define ServiceExe "TSN.PowerGuard.Service.exe"
+#define ServiceName "TSN.PowerGuard"
+#define DataFolder "TSN.PowerGuard"
+
+#ifndef Configuration
+  #define Configuration "Release"
+#endif
+
+#define AppBin "..\src\TSN.PowerGuard\bin\" + Configuration + "\net48"
+#define ServiceBin "..\src\TSN.PowerGuard.Service\bin\" + Configuration + "\net48"
+
+#define Major
+#define Minor
+#define Revision
+#define Build
+#expr GetVersionComponents(AppBin + "\" + AppExe, Major, Minor, Revision, Build)
+#define AppVersion Str(Major) + "." + Str(Minor) + "." + Str(Revision)
+
+[Setup]
+AppId={{FFF1F977-DEF0-461C-8B98-13A99B4D82D4}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppPublisher={#AppPublisher}
+AppCopyright=Copyright (c) 2026 {#AppPublisher}
+VersionInfoVersion={#AppVersion}
+VersionInfoCompany={#AppPublisher}
+VersionInfoProductName={#AppName}
+VersionInfoDescription={#AppName} Setup
+DefaultDirName={autopf}\{#AppName}
+DisableProgramGroupPage=yes
+UninstallDisplayName={#AppName}
+UninstallDisplayIcon={app}\{#AppExe}
+PrivilegesRequired=admin
+MinVersion=6.1sp1
+ArchitecturesInstallIn64BitMode=x64compatible
+CloseApplications=no
+RestartApplications=no
+SetupIconFile=..\src\TSN.PowerGuard\Resources\App.ico
+WizardStyle=modern
+Compression=lzma2/max
+SolidCompression=yes
+OutputDir=Output
+OutputBaseFilename=TSN.PowerGuard-{#AppVersion}-Setup
+
+[Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
+
+[CustomMessages]
+en.NetFrameworkMissing={#AppName} requires .NET Framework 4.8, which is not installed on this computer.%n%nOpen the download page now?
+tr.NetFrameworkMissing={#AppName} için .NET Framework 4.8 gerekir; bu bilgisayarda kurulu değil.%n%nİndirme sayfası şimdi açılsın mı?
+en.ServiceDescription=Watches the configured network devices and shuts the computer down safely during a power outage, before the UPS battery runs out.
+tr.ServiceDescription=Tanımlı ağ cihazlarını izler ve elektrik kesintisinde UPS aküsü bitmeden bilgisayarı güvenli şekilde kapatır.
+en.ServiceFailed=The {#AppName} service could not be registered or started (code %1). The computer is not protected until the service runs.
+tr.ServiceFailed={#AppName} hizmeti kaydedilemedi veya başlatılamadı (kod %1). Hizmet çalışana kadar bilgisayar korunmaz.
+en.RemoveData=Remove the settings and the event log as well?%n%nChoose No to keep them for a later installation.
+tr.RemoveData=Ayarlar ve olay günlüğü de silinsin mi?%n%nSonraki bir kurulumda kullanılmak üzere saklanmaları için Hayır seçilir.
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[Dirs]
+Name: "{commonappdata}\{#DataFolder}"; Flags: uninsneveruninstall
+
+[Files]
+Source: "{#AppBin}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#AppBin}\{#AppExe}.config"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#AppBin}\TSN.PowerGuard.Core.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#ServiceBin}\{#ServiceExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#ServiceBin}\{#ServiceExe}.config"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#AppBin}\lang\*.json"; DestDir: "{app}\lang"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+
+[Icons]
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+
+[Registry]
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\{#AppExe}"" --tray"; Flags: uninsdeletevalue
+
+[Run]
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+
+[Code]
+const
+  NetFramework48Release = 528040;
+  NetFrameworkPage = 'https://dotnet.microsoft.com/download/dotnet-framework/net48';
+  ServiceAlreadyRunning = 1056;
+
+function RunHidden(const FileName, Parameters: String): Integer;
+var
+  ResultCode: Integer;
+begin
+  if Exec(FileName, Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    Result := ResultCode
+  else
+    Result := -1;
+end;
+
+function ServiceExists: Boolean;
+begin
+  Result := RunHidden(ExpandConstant('{sys}\sc.exe'), 'query {#ServiceName}') = 0;
+end;
+
+procedure StopService;
+begin
+  if ServiceExists then
+    RunHidden(ExpandConstant('{sys}\net.exe'), 'stop {#ServiceName}');
+end;
+
+procedure CloseApplication;
+begin
+  RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#AppExe}');
+  Sleep(500);
+end;
+
+procedure SecureDataDirectory;
+var
+  Icacls, Directory: String;
+begin
+  Icacls := ExpandConstant('{sys}\icacls.exe');
+  Directory := '"' + ExpandConstant('{commonappdata}\{#DataFolder}') + '"';
+  RunHidden(Icacls, Directory + ' /setowner *S-1-5-32-544 /T /C /Q');
+  RunHidden(Icacls, Directory + ' /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX /C /Q');
+end;
+
+function RegisterService: Integer;
+var
+  Sc, Action, Options: String;
+begin
+  Sc := ExpandConstant('{sys}\sc.exe');
+  Options := ' binPath= "\"' + ExpandConstant('{app}\{#ServiceExe}') + '\"" start= auto obj= LocalSystem DisplayName= "{#AppName}"';
+  if ServiceExists then
+    Action := 'config'
+  else
+    Action := 'create';
+  Result := RunHidden(Sc, Action + ' {#ServiceName}' + Options);
+  if Result <> 0 then
+    Exit;
+  RunHidden(Sc, 'description {#ServiceName} "' + CustomMessage('ServiceDescription') + '"');
+  RunHidden(Sc, 'failure {#ServiceName} reset= 86400 actions= restart/60000/restart/60000/restart/300000');
+  Result := RunHidden(Sc, 'start {#ServiceName}');
+  if Result = ServiceAlreadyRunning then
+    Result := 0;
+end;
+
+function InitializeSetup: Boolean;
+var
+  Release: Cardinal;
+  ErrorCode: Integer;
+begin
+  Result := RegQueryDWordValue(HKLM, 'SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full', 'Release', Release) and (Release >= NetFramework48Release);
+  if not Result then
+    if SuppressibleMsgBox(CustomMessage('NetFrameworkMissing'), mbError, MB_YESNO, IDNO) = IDYES then
+      ShellExecAsOriginalUser('open', NetFrameworkPage, '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopService;
+  CloseApplication;
+  Result := '';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ResultCode: Integer;
+begin
+  if CurStep <> ssPostInstall then
+    Exit;
+  SecureDataDirectory;
+  ResultCode := RegisterService;
+  if ResultCode <> 0 then
+    SuppressibleMsgBox(FmtMessage(CustomMessage('ServiceFailed'), [IntToStr(ResultCode)]), mbError, MB_OK, IDOK);
+  ExecAsOriginalUser(ExpandConstant('{app}\{#AppExe}'), '--tray', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    StopService;
+    RunHidden(ExpandConstant('{sys}\sc.exe'), 'delete {#ServiceName}');
+    CloseApplication;
+  end
+  else if (CurUninstallStep = usPostUninstall) and not UninstallSilent then
+    if MsgBox(CustomMessage('RemoveData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      DelTree(ExpandConstant('{commonappdata}\{#DataFolder}'), True, True, True);
+end;

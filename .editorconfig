@@ -1,0 +1,61 @@
+root = true
+
+[*]
+indent_style = space
+indent_size = 4
+end_of_line = crlf
+charset = utf-8
+trim_trailing_whitespace = true
+insert_final_newline = false
+
+[*.{cs,csproj,props,targets,xaml}]
+charset = utf-8-bom
+
+[*.cs]
+# Layout
+csharp_style_namespace_declarations = block_scoped:error
+csharp_using_directive_placement = outside_namespace:error
+dotnet_sort_system_directives_first = true
+csharp_new_line_before_open_brace = all
+csharp_prefer_braces = false:silent
+
+# Members consisting of a single expression use expression bodies.
+csharp_style_expression_bodied_methods = when_on_single_line:silent
+csharp_style_expression_bodied_operators = when_on_single_line:silent
+csharp_style_expression_bodied_properties = true:silent
+csharp_style_expression_bodied_accessors = true:silent
+csharp_style_expression_bodied_constructors = false:silent
+
+# Implicitly typed locals wherever possible.
+csharp_style_var_for_built_in_types = true:silent
+csharp_style_var_when_type_is_apparent = true:silent
+csharp_style_var_elsewhere = true:silent
+
+# Unnecessary using directives are build errors.
+dotnet_diagnostic.IDE0005.severity = error
+
+# Naming: private members (including const and static) use _camelCase.
+dotnet_naming_rule.private_fields_underscore.severity = error
+dotnet_naming_rule.private_fields_underscore.symbols = private_fields
+dotnet_naming_rule.private_fields_underscore.style = underscore_camel_case
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_style.underscore_camel_case.required_prefix = _
+dotnet_naming_style.underscore_camel_case.capitalization = camel_case
+dotnet_diagnostic.IDE1006.severity = error
+
+[tests/**/*.cs]
+# CA1707: test methods follow the MethodUnderTest_Scenario_ExpectedResult convention.
+dotnet_diagnostic.CA1707.severity = none
+
+# CA1515: MSTest discovers only public [TestClass] types.
+dotnet_diagnostic.CA1515.severity = none
+
+# CA1861: expected values are written inline in assertions for readability; allocation cost is irrelevant in tests.
+dotnet_diagnostic.CA1861.severity = none
+
+[*.{json,yml,yaml}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false

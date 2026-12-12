@@ -1,0 +1,98 @@
+﻿<UserControl x:Class="TSN.PowerGuard.Views.SettingsView"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:TSN.PowerGuard">
+    <UserControl.Resources>
+        <Style x:Key="SelectingRow" TargetType="DataGridRow">
+            <EventSetter Event="PreviewMouseLeftButtonDown" Handler="OnRowMouseDown" />
+        </Style>
+        <DataTemplate x:Key="EnabledCell">
+            <CheckBox IsChecked="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" />
+        </DataTemplate>
+        <DataTemplate x:Key="NameCell">
+            <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="60" />
+        </DataTemplate>
+        <DataTemplate x:Key="AddressCell">
+            <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}" MaxLength="45" />
+        </DataTemplate>
+        <DataTemplate x:Key="ConnectionCell">
+            <ComboBox ItemsSource="{DynamicResource Connections}" SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding Connection, UpdateSourceTrigger=PropertyChanged}" />
+        </DataTemplate>
+        <DataTemplate x:Key="ProfileCell">
+            <ComboBox ItemsSource="{DynamicResource Profiles}" SelectedItem="{Binding WifiProfile, UpdateSourceTrigger=PropertyChanged}" />
+        </DataTemplate>
+        <Style x:Key="WrappingCell" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+    </UserControl.Resources>
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="20,10,20,4">
+            <StackPanel>
+                <TextBlock x:Name="_message" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
+                <WrapPanel>
+                    <Button x:Name="_save" Style="{StaticResource AccentButton}" Content="{l:Text btn.save}" Click="OnSaveClick" MinWidth="110" Margin="0,0,8,8" />
+                    <Button Content="{l:Text btn.reload}" Click="OnReloadClick" Margin="0,0,8,8" />
+                    <Button Content="{l:Text btn.defaults}" Click="OnDefaultsClick" Margin="0,0,0,8" />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+        <ScrollViewer x:Name="_scroll" VerticalScrollBarVisibility="Auto" Focusable="False">
+            <StackPanel Margin="20">
+                <Border Style="{StaticResource Card}">
+                    <Grid x:Name="_editorGrid">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="{l:Text uplink.title}" />
+                        <TextBlock Style="{StaticResource HelpText}" Text="{l:Text uplink.help}" Margin="0,0,0,10" />
+                        <DataGrid x:Name="_uplinks" IsReadOnly="True" RowStyle="{StaticResource SelectingRow}" VerticalScrollBarVisibility="Disabled">
+                            <DataGrid.Columns>
+                                <DataGridTemplateColumn Header="{l:Text grid.columnEnabled}" Width="SizeToHeader" CellTemplate="{StaticResource EnabledCell}" />
+                                <DataGridTemplateColumn Header="{l:Text grid.columnName}" Width="3*" CellTemplate="{StaticResource NameCell}" />
+                                <DataGridTemplateColumn Header="{l:Text grid.columnAddress}" Width="3*" CellTemplate="{StaticResource AddressCell}" />
+                                <DataGridTemplateColumn Header="{l:Text uplink.columnConnection}" Width="Auto" CellTemplate="{StaticResource ConnectionCell}" />
+                                <DataGridTemplateColumn Header="{l:Text uplink.columnProfile}" Width="3*" CellTemplate="{StaticResource ProfileCell}" />
+                                <DataGridTextColumn Header="{l:Text grid.columnCheck}" Binding="{Binding LastCheck}" Width="4*" ElementStyle="{StaticResource WrappingCell}" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <WrapPanel Margin="0,10,0,0">
+                            <Button Content="{l:Text uplink.add}" Click="OnAddUplinkClick" Margin="0,0,8,8" />
+                            <Button Content="{l:Text grid.remove}" Click="OnRemoveUplinkClick" Margin="0,0,8,8" />
+                            <Button Content="{l:Text grid.up}" Click="OnMoveUpClick" Margin="0,0,8,8" />
+                            <Button Content="{l:Text grid.down}" Click="OnMoveDownClick" Margin="0,0,8,8" />
+                            <Button Content="{l:Text grid.ping}" Click="OnPingUplinkClick" Margin="0,0,8,8" />
+                            <Button Content="{l:Text uplink.refreshProfiles}" Click="OnRefreshProfilesClick" Margin="0,0,0,8" />
+                        </WrapPanel>
+                        <TextBlock x:Name="_noProfiles" Style="{StaticResource HelpText}" Text="{l:Text uplink.noProfiles}" Visibility="Collapsed" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="{l:Text witness.title}" />
+                        <TextBlock Style="{StaticResource HelpText}" Text="{l:Text witness.help}" Margin="0,0,0,10" />
+                        <DataGrid x:Name="_witnesses" IsReadOnly="True" RowStyle="{StaticResource SelectingRow}" VerticalScrollBarVisibility="Disabled">
+                            <DataGrid.Columns>
+                                <DataGridTemplateColumn Header="{l:Text grid.columnEnabled}" Width="SizeToHeader" CellTemplate="{StaticResource EnabledCell}" />
+                                <DataGridTemplateColumn Header="{l:Text grid.columnName}" Width="3*" CellTemplate="{StaticResource NameCell}" />
+                                <DataGridTemplateColumn Header="{l:Text grid.columnAddress}" Width="3*" CellTemplate="{StaticResource AddressCell}" />
+                                <DataGridTextColumn Header="{l:Text grid.columnCheck}" Binding="{Binding LastCheck}" Width="6*" ElementStyle="{StaticResource WrappingCell}" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <WrapPanel Margin="0,10,0,0">
+                            <Button Content="{l:Text witness.add}" Click="OnAddWitnessClick" Margin="0,0,8,8" />
+                            <Button Content="{l:Text grid.remove}" Click="OnRemoveWitnessClick" Margin="0,0,8,8" />
+                            <Button Content="{l:Text grid.ping}" Click="OnPingWitnessClick" Margin="0,0,0,8" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

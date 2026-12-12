@@ -1,0 +1,42 @@
+﻿<Project>
+
+  <!--
+    Shared build settings for every project in the solution. A project
+    overrides a setting only when it has a documented reason to differ.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <WarningsAsErrors />
+    <AnalysisLevel>latest</AnalysisLevel>
+    <AnalysisMode>AllEnabledByDefault</AnalysisMode>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Deterministic>true</Deterministic>
+    <NeutralLanguage>en</NeutralLanguage>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+  <!--
+    Every public member of a library carries XML documentation (CS1591 is a
+    build error there). Test projects expose public test classes and methods
+    only because the test framework requires it, so the rule is relaxed there.
+  -->
+  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+    <Authors>Mustafa Tosun</Authors>
+    <Company>Mustafa Tosun</Company>
+    <Product>TSN PowerGuard</Product>
+    <Copyright>Copyright (c) 2026 Mustafa Tosun</Copyright>
+  </PropertyGroup>
+
+</Project>

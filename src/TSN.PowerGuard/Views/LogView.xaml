@@ -1,0 +1,29 @@
+﻿<UserControl x:Class="TSN.PowerGuard.Views.LogView"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:TSN.PowerGuard">
+    <DockPanel Margin="20">
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+            <CheckBox x:Name="_autoRefresh" Content="{l:Text log.autoRefresh}" IsChecked="True" VerticalAlignment="Center" Margin="0,0,20,8" />
+            <Button Content="{l:Text btn.refresh}" Click="OnRefreshClick" Margin="0,0,8,8" />
+            <Button Content="{l:Text btn.openFolder}" Click="OnOpenFolderClick" Margin="0,0,0,8" />
+        </WrapPanel>
+        <Grid>
+            <DataGrid x:Name="_grid" IsReadOnly="True" VerticalScrollBarVisibility="Auto">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="{l:Text log.columnTime}" Binding="{Binding Time}" Width="Auto" />
+                    <DataGridTextColumn Header="{l:Text log.columnId}" Binding="{Binding Id}" Width="Auto" />
+                    <DataGridTextColumn Header="{l:Text log.columnText}" Binding="{Binding Text}" Width="*">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="TextWrapping" Value="Wrap" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+            <TextBlock x:Name="_empty" Text="{l:Text log.empty}" Style="{StaticResource HelpText}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+        </Grid>
+    </DockPanel>
+</UserControl>

@@ -1,0 +1,21 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>TSN.PowerGuard</RootNamespace>
+    <AssemblyName>TSN.PowerGuard.Core</AssemblyName>
+    <Description>Settings, localization, event log, network probing and the outage decision engine of TSN PowerGuard.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Runtime.Serialization" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="lang\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="TSN.PowerGuard.Core.Tests" />
+  </ItemGroup>
+
+</Project>

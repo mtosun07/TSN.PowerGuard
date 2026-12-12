@@ -1,0 +1,18 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>TSN.PowerGuard.Service</RootNamespace>
+    <AssemblyName>TSN.PowerGuard.Service</AssemblyName>
+    <Description>The Windows service of TSN PowerGuard: watches the connection points and shuts the computer down during a power outage.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.ServiceProcess" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../TSN.PowerGuard.Core/TSN.PowerGuard.Core.csproj" />
+  </ItemGroup>
+
+</Project>

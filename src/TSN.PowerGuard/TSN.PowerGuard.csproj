@@ -1,0 +1,22 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>TSN.PowerGuard</RootNamespace>
+    <AssemblyName>TSN.PowerGuard</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Resources\App.ico</ApplicationIcon>
+    <Description>The application of TSN PowerGuard: notification area icon, management window and power outage warnings.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Resources\App.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../TSN.PowerGuard.Core/TSN.PowerGuard.Core.csproj" />
+  </ItemGroup>
+
+</Project>

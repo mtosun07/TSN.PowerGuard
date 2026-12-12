@@ -1,0 +1,21 @@
+﻿<Project>
+
+  <!--
+    Central package management. The shipped assemblies reference no packages:
+    everything at run time comes from the .NET Framework itself. The packages
+    below are used by the test projects only and are never installed with the
+    application.
+  -->
+
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+
+  <ItemGroup Label="Test-only">
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageVersion Include="MSTest.TestFramework" Version="3.6.4" />
+    <PackageVersion Include="MSTest.TestAdapter" Version="3.6.4" />
+  </ItemGroup>
+
+</Project>
