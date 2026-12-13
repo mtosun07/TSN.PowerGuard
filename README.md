@@ -92,7 +92,15 @@ A backup connection point is only useful if it keeps working while the primary i
 ## Installation
 
 1. Download `TSN.PowerGuard-<version>-Setup.exe` from the [latest release](../../releases/latest).
-2. Run it and follow the steps. The setup is available in English and Turkish. The setup file is not code-signed, so Windows may show a SmartScreen notice before it starts.
+2. Run it and follow the steps. The setup is available in English and Turkish.
+
+**"Windows protected your PC":** the setup file is not code-signed, so Microsoft Defender SmartScreen does not know its publisher and may show this notice before the setup starts. To continue, select **More info** and then **Run anyway**.
+
+**Verifying the download:** every release page lists the SHA-256 hash of its setup file. The following command prints the hash of the downloaded file, which must be the same:
+
+```powershell
+Get-FileHash .\TSN.PowerGuard-*-Setup.exe -Algorithm SHA256
+```
 
 The setup:
 
