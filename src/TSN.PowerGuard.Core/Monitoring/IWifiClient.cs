@@ -1,27 +1,34 @@
-﻿namespace TSN.PowerGuard.Monitoring
+﻿using System;
+using System.Collections.Generic;
+
+namespace TSN.PowerGuard.Monitoring
 {
     /// <summary>
-    /// The Wi-Fi operations the watcher needs. Saved Wi-Fi profiles are only used to connect; they are never changed.
+    /// The Wi-Fi operations the watchers need. Saved Wi-Fi profiles are never created, modified or deleted.
     /// </summary>
-    /// <remarks>
-    /// The members do not throw: a failure is reported as "not available", "not connected" or "not in range".
-    /// </remarks>
     public interface IWifiClient
     {
-        /// <summary>Gets a value indicating whether the computer has a Wi-Fi adapter whose radio is turned on.</summary>
-        bool IsAvailable { get; }
-        /// <summary>Gets the name of the Wi-Fi profile the computer is connected with, or <see langword="null"/> when it is not connected over Wi-Fi.</summary>
-        string CurrentProfile { get; }
-
-        /// <summary>Asks the Wi-Fi adapter to look for networks. The results become available a few seconds later.</summary>
-        void Scan();
-        /// <summary>Determines whether the network of a saved profile was seen by the Wi-Fi adapter.</summary>
+        /// <summary>Returns all Wi-Fi adapters and their radio and connection state.</summary>
+        /// <returns>The list of Wi-Fi adapters.</returns>
+        IReadOnlyList<WifiAdapterState> GetAdapters();
+        /// <summary>Requests a Wi-Fi scan across all active Wi-Fi adapters.</summary>
+        /// <returns>The outcome of the scan request.</returns>
+        WifiScanOutcome StartScan();
+        /// <summary>Reads the currently visible Wi-Fi access points across all active Wi-Fi adapters.</summary>
+        /// <returns>The visible BSS entries and whether access was denied.</returns>
+        WifiBssResult GetVisibleNetworks();
+        /// <summary>Turns the software Wi-Fi radio of an adapter on or off without disabling airplane mode.</summary>
+        /// <param name="interfaceId">The adapter interface identifier.</param>
+        /// <param name="turnOn"><see langword="true"/> to turn the software radio on; <see langword="false"/> to turn it off.</param>
+        /// <returns><see langword="true"/> if the radio state was updated or already matched; otherwise <see langword="false"/>.</returns>
+        bool SetSoftwareRadio(Guid interfaceId, bool turnOn);
+        /// <summary>Asks Windows to connect with a saved profile.</summary>
         /// <param name="profile">The name of the saved Wi-Fi profile.</param>
-        /// <returns><see langword="true"/> if the network of the profile is in range; otherwise, <see langword="false"/>.</returns>
-        bool IsProfileInRange(string profile);
-        /// <summary>Asks Windows to connect with a saved profile. The connection is established afterwards.</summary>
-        /// <param name="profile">The name of the saved Wi-Fi profile.</param>
-        /// <returns><see langword="true"/> if the request was accepted; otherwise, <see langword="false"/>.</returns>
+        /// <returns><see langword="true"/> if the request was accepted; otherwise <see langword="false"/>.</returns>
         bool Connect(string profile);
+        /// <summary>Resolves the broadcast SSID associated with a saved Wi-Fi profile.</summary>
+        /// <param name="profile">The saved profile name.</param>
+        /// <returns>The SSID broadcast by that profile, or <paramref name="profile"/> when it cannot be queried separately.</returns>
+        string GetProfileSsid(string profile);
     }
 }

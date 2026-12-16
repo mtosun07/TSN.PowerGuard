@@ -5,61 +5,63 @@ using TSN.PowerGuard.Json;
 namespace TSN.PowerGuard.Monitoring
 {
     /// <summary>
-    /// The result of the last check of a monitored device.
+    /// The result of the last check of one watched device.
     /// </summary>
     public sealed class DeviceStatus
     {
-        /// <summary>Initializes the status of a device.</summary>
-        /// <param name="name">The display name. <see langword="null"/> is stored as an empty string.</param>
-        /// <param name="address">The IP address. <see langword="null"/> is stored as an empty string.</param>
-        /// <param name="role">The role of the device.</param>
-        /// <param name="index">The zero-based priority of a connection point among the monitored connection points; -1 for a witness.</param>
-        /// <param name="isUp"><see langword="true"/> if the device responded.</param>
-        public DeviceStatus(string name, string address, DeviceRole role, int index, bool isUp)
+        /// <summary>Initializes the status of a watched device.</summary>
+        /// <param name="id">The stable device identifier.</param>
+        /// <param name="name">The display name.</param>
+        /// <param name="health">The observed health of the device.</param>
+        /// <param name="signal">The signal that confirmed the device is running, or <see cref="DeviceSignalKind.None"/>.</param>
+        /// <param name="detail">Optional detail such as an address or SSID.</param>
+        public DeviceStatus(string id, string name, DeviceHealth health, DeviceSignalKind signal, string detail)
         {
+            _id = id ?? string.Empty;
             _name = name ?? string.Empty;
-            _address = address ?? string.Empty;
-            _role = role;
-            _index = index;
-            _isUp = isUp;
+            _health = health;
+            _signal = signal;
+            _detail = detail ?? string.Empty;
         }
 
 
 
+        private const string _idKey = "id";
         private const string _nameKey = "name";
-        private const string _addressKey = "address";
-        private const string _roleKey = "role";
-        private const string _indexKey = "index";
-        private const string _upKey = "up";
+        private const string _healthKey = "health";
+        private const string _signalKey = "signal";
+        private const string _detailKey = "detail";
 
+        private readonly string _id;
         private readonly string _name;
-        private readonly string _address;
-        private readonly DeviceRole _role;
-        private readonly int _index;
-        private readonly bool _isUp;
+        private readonly DeviceHealth _health;
+        private readonly DeviceSignalKind _signal;
+        private readonly string _detail;
 
+        /// <summary>Gets the stable device identifier.</summary>
+        public string Id => _id;
         /// <summary>Gets the display name.</summary>
         public string Name => _name;
-        /// <summary>Gets the IP address.</summary>
-        public string Address => _address;
-        /// <summary>Gets the role of the device.</summary>
-        public DeviceRole Role => _role;
-        /// <summary>Gets the zero-based priority of a connection point among the monitored connection points; -1 for a witness.</summary>
-        public int Index => _index;
-        /// <summary>Gets a value indicating whether the device responded to the last check.</summary>
-        public bool IsUp => _isUp;
+        /// <summary>Gets the observed health of the device.</summary>
+        public DeviceHealth Health => _health;
+        /// <summary>Gets the positive signal that confirmed the device is running.</summary>
+        public DeviceSignalKind Signal => _signal;
+        /// <summary>Gets optional detail text (such as the address or network name).</summary>
+        public string Detail => _detail;
+        /// <summary>Gets a value indicating whether the device is confirmed working.</summary>
+        public bool IsUp => _health == DeviceHealth.Working;
 
 
 
         internal JsonValue ToJson() => JsonValue.FromObject(new[]
         {
+            new KeyValuePair<string, JsonValue>(_idKey, JsonValue.FromString(_id)),
             new KeyValuePair<string, JsonValue>(_nameKey, JsonValue.FromString(_name)),
-            new KeyValuePair<string, JsonValue>(_addressKey, JsonValue.FromString(_address)),
-            new KeyValuePair<string, JsonValue>(_roleKey, JsonValue.FromString(EnumCode.ToCode(_role))),
-            new KeyValuePair<string, JsonValue>(_indexKey, JsonValue.FromNumber(_index)),
-            new KeyValuePair<string, JsonValue>(_upKey, JsonValue.FromBoolean(_isUp))
+            new KeyValuePair<string, JsonValue>(_healthKey, JsonValue.FromString(EnumCode.ToCode(_health))),
+            new KeyValuePair<string, JsonValue>(_signalKey, JsonValue.FromString(EnumCode.ToCode(_signal))),
+            new KeyValuePair<string, JsonValue>(_detailKey, JsonValue.FromString(_detail))
         });
 
-        internal static DeviceStatus FromJson(JsonValue json) => new DeviceStatus(json[_nameKey]?.ToText(), json[_addressKey]?.ToText(), EnumCode.Parse<DeviceRole>(json[_roleKey]?.ToText()), json[_indexKey] != null && json[_indexKey].TryGetInt32(out var index) ? index : -1, json[_upKey] != null && json[_upKey].TryGetBoolean(out var isUp) && isUp);
+        internal static DeviceStatus FromJson(JsonValue json) => new DeviceStatus(json[_idKey]?.ToText(), json[_nameKey]?.ToText(), EnumCode.Parse<DeviceHealth>(json[_healthKey]?.ToText()), EnumCode.Parse<DeviceSignalKind>(json[_signalKey]?.ToText()), json[_detailKey]?.ToText());
     }
 }

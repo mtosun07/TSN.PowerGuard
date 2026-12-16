@@ -1,6 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Xml;
 using TSN.PowerGuard.Monitoring;
 
 namespace TSN.PowerGuard.Net
@@ -10,18 +14,12 @@ namespace TSN.PowerGuard.Net
     /// from the LocalSystem account as well as from a user session.
     /// </summary>
     /// <remarks>
-    /// <para>
     /// Saved Wi-Fi profiles are only listed and used to connect; they are never created, changed or deleted.
-    /// </para>
-    /// <para>
-    /// The operations use the first Wi-Fi adapter whose radio is turned on. Every operation opens its own client
-    /// handle, so a restart of the WLAN service between two operations does no harm. The offsets used to read the
-    /// lists follow the structure layouts of <c>wlanapi.h</c>, which are the same on 32-bit and 64-bit Windows.
-    /// </para>
     /// </remarks>
     public sealed class WlanClient : IWifiClient
     {
         private const uint _clientVersion = 2;
+        private const int _errorAccessDenied = 5;
         private const int _radioStateOperation = 4;
         private const int _currentConnectionOperation = 7;
         private const int _connectedState = 1;
@@ -31,19 +29,17 @@ namespace TSN.PowerGuard.Net
         private const int _listHeaderSize = 8;
         private const int _interfaceInfoSize = 532;
         private const int _profileInfoSize = 516;
-        private const int _availableNetworkSize = 628;
-        private const int _connectableOffset = 556;
         private const int _connectedProfileOffset = 8;
+        private const int _connectedSsidLengthOffset = 520;
+        private const int _connectedSsidOffset = 524;
+        private const int _connectedBssidOffset = 560;
         private const int _radioHeaderSize = 4;
         private const int _radioEntrySize = 12;
         private const int _softwareRadioOffset = 4;
         private const int _hardwareRadioOffset = 8;
         private const int _maximumRadioCount = 64;
-
-        /// <inheritdoc/>
-        public bool IsAvailable => Use((client, id) => true, false);
-        /// <inheritdoc/>
-        public string CurrentProfile => Use(GetCurrentProfile, null);
+        private const int _maximumSsidLength = 32;
+        private const int _bssidLength = 6;
 
 
 
@@ -69,24 +65,50 @@ namespace TSN.PowerGuard.Net
             using (list)
                 return result != 0 ? Array.Empty<Guid>() : Enumerable.Range(0, list.ReadInt32(0)).Select(x => list.ReadGuid(_listHeaderSize + x * _interfaceInfoSize)).ToArray();
         }
-        private static bool? IsRadioOn(WlanClientHandle client, Guid id)
+        private static void ReadRadioState(WlanClientHandle client, Guid id, out bool softwareOn, out bool hardwareOn)
         {
+            softwareOn = false;
+            hardwareOn = false;
             var result = NativeMethods.WlanQueryInterface(client, ref id, _radioStateOperation, IntPtr.Zero, out _, out var data, IntPtr.Zero);
             using (data)
             {
                 if (result != 0)
-                    return null;
+                    return;
                 var count = Math.Min(data.ReadInt32(0), _maximumRadioCount);
-                if (count <= 0)
-                    return null;
-                return Enumerable.Range(0, count).Select(x => _radioHeaderSize + x * _radioEntrySize).Any(x => data.ReadInt32(x + _softwareRadioOffset) == _radioOn && data.ReadInt32(x + _hardwareRadioOffset) == _radioOn);
+                for (var i = 0; i < count; i++)
+                {
+                    var offset = _radioHeaderSize + i * _radioEntrySize;
+                    if (data.ReadInt32(offset + _softwareRadioOffset) == _radioOn)
+                        softwareOn = true;
+                    if (data.ReadInt32(offset + _hardwareRadioOffset) == _radioOn)
+                        hardwareOn = true;
+                }
             }
         }
-        private static string GetCurrentProfile(WlanClientHandle client, Guid id)
+        private static string FormatBssid(byte[] bytes) => bytes == null || bytes.Length < _bssidLength ? string.Empty : string.Join(":", bytes.Take(_bssidLength).Select(x => x.ToString("X2", System.Globalization.CultureInfo.InvariantCulture)));
+        private static string DecodeSsid(byte[] bytes, uint length) => bytes == null || length == 0 || length > _maximumSsidLength ? string.Empty : Encoding.UTF8.GetString(bytes, 0, (int)length);
+        private static WifiAdapterState ReadAdapterState(WlanClientHandle client, Guid id)
         {
-            var result = NativeMethods.WlanQueryInterface(client, ref id, _currentConnectionOperation, IntPtr.Zero, out _, out var data, IntPtr.Zero);
-            using (data)
-                return result == 0 && data.ReadInt32(0) == _connectedState ? data.ReadString(_connectedProfileOffset) : null;
+            ReadRadioState(client, id, out var softwareOn, out var hardwareOn);
+            var isConnected = false;
+            var profile = string.Empty;
+            var ssid = string.Empty;
+            var bssid = string.Empty;
+            if (softwareOn && hardwareOn)
+            {
+                var result = NativeMethods.WlanQueryInterface(client, ref id, _currentConnectionOperation, IntPtr.Zero, out _, out var data, IntPtr.Zero);
+                using (data)
+                    if (result == 0 && data.ReadInt32(0) == _connectedState)
+                    {
+                        isConnected = true;
+                        profile = data.ReadString(_connectedProfileOffset) ?? string.Empty;
+                        var ssidLength = (uint)Math.Max(0, data.ReadInt32(_connectedSsidLengthOffset));
+                        if (ssidLength > 0 && ssidLength <= _maximumSsidLength)
+                            ssid = DecodeSsid(data.ReadBytes(_connectedSsidOffset, (int)ssidLength), ssidLength);
+                        bssid = FormatBssid(data.ReadBytes(_connectedBssidOffset, _bssidLength));
+                    }
+            }
+            return new WifiAdapterState(id, softwareOn, hardwareOn, isConnected, profile, ssid, bssid);
         }
         private static string[] GetProfiles(WlanClientHandle client, Guid id)
         {
@@ -94,40 +116,186 @@ namespace TSN.PowerGuard.Net
             using (list)
                 return result != 0 ? Array.Empty<string>() : Enumerable.Range(0, list.ReadInt32(0)).Select(x => list.ReadString(_listHeaderSize + x * _profileInfoSize)).ToArray();
         }
-        private static bool IsProfileInRange(WlanClientHandle client, Guid id, string profile)
+        private static DateTime ToUtcTime(ulong hostTimestamp)
         {
-            var result = NativeMethods.WlanGetAvailableNetworkList(client, ref id, 0, IntPtr.Zero, out var list);
-            using (list)
-                return result == 0 && Enumerable.Range(0, list.ReadInt32(0)).Select(x => _listHeaderSize + x * _availableNetworkSize).Any(x => list.ReadInt32(x + _connectableOffset) != 0 && string.Equals(list.ReadString(x), profile, StringComparison.OrdinalIgnoreCase));
+            if (hostTimestamp == 0 || hostTimestamp > long.MaxValue)
+                return DateTime.MinValue;
+            try
+            {
+                return DateTime.FromFileTimeUtc((long)hostTimestamp);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                return DateTime.MinValue;
+            }
+        }
+        private static string ExtractSsidFromProfileXml(string xml)
+        {
+            if (string.IsNullOrWhiteSpace(xml))
+                return string.Empty;
+            try
+            {
+                var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit };
+                using (var reader = XmlReader.Create(new StringReader(xml), settings))
+                    while (reader.Read())
+                        if (reader.NodeType == XmlNodeType.Element && string.Equals(reader.LocalName, "SSID", StringComparison.Ordinal))
+                            while (reader.Read())
+                            {
+                                if (reader.NodeType == XmlNodeType.EndElement && string.Equals(reader.LocalName, "SSID", StringComparison.Ordinal))
+                                    break;
+                                if (reader.NodeType == XmlNodeType.Element && string.Equals(reader.LocalName, "name", StringComparison.Ordinal))
+                                    return reader.ReadElementContentAsString().Trim();
+                            }
+            }
+            catch (XmlException)
+            {
+            }
+            return string.Empty;
         }
         private static bool Connect(WlanClientHandle client, Guid id, string profile)
         {
             var parameters = new NativeMethods.WlanConnectionParameters { ConnectionMode = _profileConnectionMode, Profile = profile, BssType = _infrastructureBssType };
             return NativeMethods.WlanConnect(client, ref id, ref parameters, IntPtr.Zero) == 0;
         }
-        private static T Use<T>(Func<WlanClientHandle, Guid, T> operation, T fallback)
-        {
-            using (var client = Open())
-            {
-                if (client == null)
-                    return fallback;
-                var ids = GetInterfaces(client).Where(x => IsRadioOn(client, x) == true).Take(1).ToArray();
-                return ids.Length == 0 ? fallback : operation(client, ids[0]);
-            }
-        }
 
         internal static bool IsRadioOff(Guid interfaceId)
         {
             using (var client = Open())
-                return client != null && IsRadioOn(client, interfaceId) == false;
+            {
+                if (client == null)
+                    return false;
+                ReadRadioState(client, interfaceId, out var softwareOn, out var hardwareOn);
+                return !softwareOn || !hardwareOn;
+            }
         }
 
         /// <inheritdoc/>
-        public void Scan() => Use((client, id) => NativeMethods.WlanScan(client, ref id, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) == 0, false);
+        public IReadOnlyList<WifiAdapterState> GetAdapters()
+        {
+            using (var client = Open())
+                return client == null ? Array.Empty<WifiAdapterState>() : GetInterfaces(client).Select(x => ReadAdapterState(client, x)).ToArray();
+        }
         /// <inheritdoc/>
-        public bool IsProfileInRange(string profile) => !string.IsNullOrEmpty(profile) && Use((client, id) => IsProfileInRange(client, id, profile), false);
+        public WifiScanOutcome StartScan()
+        {
+            using (var client = Open())
+            {
+                if (client == null)
+                    return WifiScanOutcome.NoUsableAdapter;
+                var usable = GetInterfaces(client).Where(x =>
+                {
+                    ReadRadioState(client, x, out var softwareOn, out var hardwareOn);
+                    return softwareOn && hardwareOn;
+                }).ToArray();
+                if (usable.Length == 0)
+                    return WifiScanOutcome.NoUsableAdapter;
+                var started = false;
+                var denied = false;
+                foreach (var id in usable)
+                {
+                    var interfaceId = id;
+                    var code = NativeMethods.WlanScan(client, ref interfaceId, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+                    if (code == 0)
+                        started = true;
+                    else if (code == _errorAccessDenied)
+                        denied = true;
+                }
+                return started ? WifiScanOutcome.Started : denied ? WifiScanOutcome.AccessDenied : WifiScanOutcome.NoUsableAdapter;
+            }
+        }
         /// <inheritdoc/>
-        public bool Connect(string profile) => !string.IsNullOrEmpty(profile) && Use((client, id) => Connect(client, id, profile), false);
+        public WifiBssResult GetVisibleNetworks()
+        {
+            using (var client = Open())
+            {
+                if (client == null)
+                    return new WifiBssResult(Array.Empty<WifiBssEntry>(), false);
+                var entries = new List<WifiBssEntry>();
+                var accessDenied = false;
+                var entrySize = Marshal.SizeOf<NativeMethods.WlanBssEntry>();
+                foreach (var id in GetInterfaces(client))
+                {
+                    var interfaceId = id;
+                    ReadRadioState(client, interfaceId, out var softwareOn, out var hardwareOn);
+                    if (!softwareOn || !hardwareOn)
+                        continue;
+                    var result = NativeMethods.WlanGetNetworkBssList(client, ref interfaceId, IntPtr.Zero, _infrastructureBssType, false, IntPtr.Zero, out var list);
+                    using (list)
+                    {
+                        if (result == _errorAccessDenied)
+                        {
+                            accessDenied = true;
+                            continue;
+                        }
+                        if (result != 0)
+                            continue;
+                        var totalSize = list.ReadInt32(0);
+                        var count = Math.Max(0, list.ReadInt32(4));
+                        for (var i = 0; i < count; i++)
+                        {
+                            var offset = _listHeaderSize + i * entrySize;
+                            if (offset + entrySize > totalSize)
+                                break;
+                            var raw = list.ReadStructure<NativeMethods.WlanBssEntry>(offset);
+                            var ssid = DecodeSsid(raw.Ssid, raw.SsidLength);
+                            if (ssid.Length == 0)
+                                continue;
+                            entries.Add(new WifiBssEntry(id, ssid, FormatBssid(raw.Bssid), raw.Rssi, (int)raw.ChCenterFrequency, ToUtcTime(raw.HostTimestamp)));
+                        }
+                    }
+                }
+                return new WifiBssResult(entries, accessDenied && entries.Count == 0);
+            }
+        }
+        /// <inheritdoc/>
+        public bool SetSoftwareRadio(Guid interfaceId, bool turnOn)
+        {
+            using (var client = Open())
+                return WlanRadioController.SetSoftwareRadio(client, interfaceId, turnOn);
+        }
+        /// <inheritdoc/>
+        public bool Connect(string profile)
+        {
+            if (string.IsNullOrEmpty(profile))
+                return false;
+            using (var client = Open())
+            {
+                if (client == null)
+                    return false;
+                foreach (var id in GetInterfaces(client))
+                {
+                    ReadRadioState(client, id, out var softwareOn, out var hardwareOn);
+                    if (softwareOn && hardwareOn && GetProfiles(client, id).Any(x => string.Equals(x, profile, StringComparison.OrdinalIgnoreCase)) && Connect(client, id, profile))
+                        return true;
+                }
+                return false;
+            }
+        }
+
+        /// <inheritdoc/>
+        public string GetProfileSsid(string profile)
+        {
+            if (string.IsNullOrWhiteSpace(profile))
+                return string.Empty;
+            using (var client = Open())
+            {
+                if (client == null)
+                    return profile;
+                foreach (var id in GetInterfaces(client))
+                {
+                    var interfaceId = id;
+                    var code = NativeMethods.WlanGetProfile(client, ref interfaceId, profile, IntPtr.Zero, out var profileXml, IntPtr.Zero, IntPtr.Zero);
+                    using (profileXml)
+                        if (code == 0)
+                        {
+                            var ssid = ExtractSsidFromProfileXml(profileXml.ReadString(0));
+                            if (!string.IsNullOrEmpty(ssid))
+                                return ssid;
+                        }
+                }
+                return profile;
+            }
+        }
 
         /// <summary>Lists the Wi-Fi profiles saved in Windows on all Wi-Fi adapters.</summary>
         /// <returns>The profile names, without duplicates, in the order Windows reports them. The list is empty when the computer has no Wi-Fi adapter.</returns>

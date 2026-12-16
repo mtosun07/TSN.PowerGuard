@@ -23,7 +23,7 @@ namespace TSN.PowerGuard
             _dispatcher = dispatcher;
             _settings = SettingsFile.TryLoad(AppPaths.ConfigFile, out var settings) ? settings : new PowerGuardSettings();
             _translator = Translator.Load(AppPaths.LanguageDirectory, _settings.Language, CultureInfo.CurrentUICulture);
-            _client = new IpcClient(IpcServer.DefaultPipeName);
+            _client = new IpcClient(AppPaths.PipeName);
             _client.MessageReceived += OnMessageReceived;
             _client.ConnectionChanged += OnConnectionChanged;
         }

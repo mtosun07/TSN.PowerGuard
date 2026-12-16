@@ -22,7 +22,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
         [DataRow(MonitorState.LocalNetworkOff, "localNetworkOff")]
         [DataRow(MonitorState.FinalWarning, "finalWarning")]
         [DataRow(MonitorState.None, "none")]
-        [DataRow((MonitorState)16, "none")]
+        [DataRow((MonitorState)17, "none")]
         [DataRow((MonitorState)(-1), "none")]
         public void ToCode_DefinedAndUndefinedStates_ReturnTheCodeOrTheCodeOfNone(MonitorState state, string expected) => Assert.AreEqual(expected, state.ToCode());
         [TestMethod]

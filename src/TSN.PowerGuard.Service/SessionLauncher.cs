@@ -47,7 +47,9 @@ namespace TSN.PowerGuard.Service
                 {
                     if (!NativeMethods.CreateEnvironmentBlock(out environment, token, false))
                         throw new Win32Exception(Marshal.GetLastWin32Error());
-                    commandLine = Marshal.StringToHGlobalUni("\"" + _applicationPath + "\" " + _arguments);
+                    var extra = AppPaths.GetIsolationArguments();
+                    var arguments = string.IsNullOrEmpty(extra) ? _arguments : _arguments + " " + extra;
+                    commandLine = Marshal.StringToHGlobalUni("\"" + _applicationPath + "\" " + arguments);
                     var startup = new NativeMethods.StartupInformation { Size = Marshal.SizeOf<NativeMethods.StartupInformation>(), Desktop = _desktop };
                     if (!NativeMethods.CreateProcessAsUserW(token, _applicationPath, commandLine, IntPtr.Zero, IntPtr.Zero, false, NativeMethods.UnicodeEnvironment, environment, Path.GetDirectoryName(_applicationPath), ref startup, out var process))
                         throw new Win32Exception(Marshal.GetLastWin32Error());

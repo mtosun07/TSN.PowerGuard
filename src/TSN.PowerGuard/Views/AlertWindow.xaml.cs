@@ -2,7 +2,6 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Media;
 using System.Threading.Tasks;
 using System.Windows;
@@ -88,7 +87,7 @@ namespace TSN.PowerGuard.Views
                 CloseWindow();
                 return;
             }
-            _info.Text = _mode == AlertMode.Final ? translator[_finalInfoKey] : _mode == AlertMode.Test || status == null ? translator.Format(_infoKey, settings.GetMonitoredUplinks().Count, settings.GetMonitoredWitnesses().Count, settings.OutageSeconds) : translator.Format(_infoKey, status.Devices.Count(x => x.Role == DeviceRole.Uplink), status.Devices.Count(x => x.Role == DeviceRole.Witness), status.DownSince.HasValue ? Math.Max(0, (int)(DateTime.Now - status.DownSince.Value).TotalSeconds) : settings.OutageSeconds);
+            _info.Text = _mode == AlertMode.Final ? translator[_finalInfoKey] : _mode == AlertMode.Test || status == null ? translator.Format(_infoKey, settings.GetMonitoredDevices().Count, settings.OutageSeconds) : translator.Format(_infoKey, status.Devices.Count, status.DownSince.HasValue ? Math.Max(0, (int)(DateTime.Now - status.DownSince.Value).TotalSeconds) : settings.OutageSeconds);
             _countdown.Text = translator.Format(_countdownKey, seconds) + (_mode == AlertMode.Test || (status != null && status.TestMode) ? translator[_testSuffixKey] : string.Empty);
         }
         private void Send(IpcMessage message) => _buttons.IsEnabled = !_session.Send(message);

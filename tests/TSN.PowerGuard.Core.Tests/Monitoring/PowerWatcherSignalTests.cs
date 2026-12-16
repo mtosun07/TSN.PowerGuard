@@ -1,0 +1,289 @@
+﻿using System;
+using System.Linq;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using TSN.PowerGuard.Configuration;
+using TSN.PowerGuard.Monitoring;
+
+namespace TSN.PowerGuard.Tests.Monitoring
+{
+    [TestClass]
+    public sealed class PowerWatcherSignalTests
+    {
+        private const string _modemIp = "192.168.1.1";
+        private const string _cameraIp = "192.168.1.101";
+        private const string _homeSsid = "HomeWifi";
+        private const string _hotspotSsid = "PhoneHotspot";
+        private const string _modemBssid = "AA:BB:CC:DD:EE:01";
+        private const string _otherBssid = "AA:BB:CC:DD:EE:02";
+
+
+
+        private static PowerGuardSettings CreateHomeAndCameraSettings() => new PowerGuardSettings
+        {
+            Devices = new[]
+            {
+                new PowerDevice("modem", "Modem", true, true, _modemIp, null, true, _homeSsid, _modemBssid, false, null),
+                new PowerDevice("cam", "Camera", true, true, _cameraIp, "modem", false, null, null, false, null)
+            }
+        };
+
+        [TestMethod]
+        public void Tick_PingOrDirectCableSucceeds_DoesNotTriggerWifiScan()
+        {
+            var settings = new PowerGuardSettings
+            {
+                Devices = new[]
+                {
+                    new PowerDevice("modem", "Modem", true, true, _modemIp, null, true, _homeSsid, null, true, MonitorHarness.EthernetAdapterId)
+                }
+            };
+            using (var harness = new MonitorHarness(settings))
+            {
+                harness.EthernetMediaConnected = true;
+                harness.RunUntil(20);
+                Assert.AreEqual(MonitorState.Normal, harness.Status.State);
+                Assert.AreEqual(DeviceSignalKind.DirectCable, harness.Status.Devices.Single().Signal);
+                Assert.AreEqual(0, harness.ScanCount);
+                Assert.AreEqual(0, harness.PingCount);
+            }
+        }
+        [TestMethod]
+        public void Tick_SwitchedToHotspotWithFreshWifiBeacon_ConfirmsPowerViaWifiAndMarksCameraUnknown()
+        {
+            using (var harness = new MonitorHarness(CreateHomeAndCameraSettings()))
+            {
+                harness.WifiConnected = true;
+                harness.ConnectedSsid = _homeSsid;
+                harness.ConnectedBssid = _modemBssid;
+                harness.Up.UnionWith(new[] { _modemIp, _cameraIp });
+                harness.RunUntil(5);
+                harness.TakeEvents();
+                var pingsBeforeSwitch = harness.PingCount;
+                harness.ConnectedSsid = _hotspotSsid;
+                harness.ConnectedBssid = _otherBssid;
+                harness.OffSubnetAdapters.Add(MonitorHarness.WifiAdapterId);
+                harness.Up.Clear();
+                harness.OnScan = h => h.BssEntries.Add(new WifiBssEntry(MonitorHarness.WifiInterfaceId, _homeSsid, _modemBssid, -55, 2412000, h.UtcNow.AddSeconds(1)));
+                harness.RunUntil(15);
+                Assert.AreEqual(MonitorState.Normal, harness.Status.State);
+                Assert.IsNull(harness.Status.DownSince);
+                Assert.AreEqual(0, harness.PresentCount);
+                Assert.IsTrue(harness.ScanCount >= 1);
+                Assert.AreEqual(pingsBeforeSwitch, harness.PingCount);
+                Assert.AreEqual(1, harness.Count("PG2001"));
+                Assert.AreEqual(DeviceHealth.Working, harness.Status.Devices[0].Health);
+                Assert.AreEqual(DeviceSignalKind.Wifi, harness.Status.Devices[0].Signal);
+                Assert.AreEqual(DeviceHealth.Unknown, harness.Status.Devices[1].Health);
+            }
+        }
+        [TestMethod]
+        public void Tick_StaleWifiCacheEntry_IsRejectedAndDoesNotPreventOutageDetection()
+        {
+            using (var harness = new MonitorHarness(CreateHomeAndCameraSettings()))
+            {
+                harness.WifiConnected = true;
+                harness.ConnectedSsid = _homeSsid;
+                harness.ConnectedBssid = _modemBssid;
+                harness.Up.Add(_modemIp);
+                harness.RunUntil(5);
+                harness.TakeEvents();
+                harness.ConnectedSsid = _hotspotSsid;
+                harness.ConnectedBssid = _otherBssid;
+                harness.OffSubnetAdapters.Add(MonitorHarness.WifiAdapterId);
+                harness.Up.Clear();
+                harness.BssEntries.Add(new WifiBssEntry(MonitorHarness.WifiInterfaceId, _homeSsid, _modemBssid, -55, 2412000, harness.UtcNow.AddSeconds(-20)));
+                harness.RunUntil(15);
+                Assert.AreEqual(MonitorState.AllDown, harness.Status.State);
+                Assert.AreEqual(DeviceHealth.NoResponse, harness.Status.Devices[0].Health);
+                Assert.AreEqual(DeviceHealth.Unknown, harness.Status.Devices[1].Health);
+                harness.RunUntil(105);
+                Assert.AreEqual(MonitorState.Warning, harness.Status.State);
+                Assert.AreEqual(1, harness.PresentCount);
+            }
+        }
+        [TestMethod]
+        public void Tick_SameSsidDifferentBssid_IsRejectedAsEvidence()
+        {
+            using (var harness = new MonitorHarness(CreateHomeAndCameraSettings()))
+            {
+                harness.WifiConnected = true;
+                harness.ConnectedSsid = _homeSsid;
+                harness.ConnectedBssid = _modemBssid;
+                harness.Up.Add(_modemIp);
+                harness.RunUntil(5);
+                harness.ConnectedSsid = _hotspotSsid;
+                harness.OffSubnetAdapters.Add(MonitorHarness.WifiAdapterId);
+                harness.Up.Clear();
+                harness.OnScan = h =>
+                {
+                    h.BssEntries.Clear();
+                    h.BssEntries.Add(new WifiBssEntry(MonitorHarness.WifiInterfaceId, _homeSsid, _otherBssid, -60, 2412000, h.UtcNow.AddSeconds(1)));
+                };
+                harness.RunUntil(15);
+                Assert.AreEqual(MonitorState.AllDown, harness.Status.State);
+                Assert.AreEqual(DeviceHealth.NoResponse, harness.Status.Devices[0].Health);
+            }
+        }
+        [TestMethod]
+        public void Tick_CableConnectedWithoutDirectCableFlag_IsNotTreatedAsPowerProof()
+        {
+            var settings = new PowerGuardSettings
+            {
+                Devices = new[]
+                {
+                    new PowerDevice("modem", "Modem", true, true, _modemIp, null, false, null, null, false, MonitorHarness.EthernetAdapterId)
+                }
+            };
+            using (var harness = new MonitorHarness(settings))
+            {
+                harness.EthernetMediaConnected = true;
+                harness.Routes[_modemIp] = MonitorHarness.EthernetAdapterId;
+                harness.Up.Add(_modemIp);
+                harness.RunUntil(5);
+                harness.Up.Clear();
+                harness.RunUntil(10);
+                Assert.AreEqual(MonitorState.AllDown, harness.Status.State);
+                Assert.AreEqual(DeviceHealth.NoResponse, harness.Status.Devices.Single().Health);
+            }
+        }
+        [TestMethod]
+        public void Tick_ShortOutageThresholdLongerThanFullCheck_WaitsUntilFullCheckCompletesBeforeWarning()
+        {
+            var settings = new PowerGuardSettings
+            {
+                OutageSeconds = 10,
+                WakeClosedAdapters = true,
+                Devices = new[]
+                {
+                    new PowerDevice("modem", "Modem", true, true, _modemIp, null, true, _homeSsid, null, false, null)
+                }
+            };
+            using (var harness = new MonitorHarness(settings))
+            {
+                harness.WifiSoftwareOn = false;
+                harness.EthernetEnabled = false;
+                harness.OnWake = h =>
+                {
+                    if (h.Elapsed.TotalSeconds < 2)
+                    {
+                        h.WifiConnected = true;
+                        h.ConnectedSsid = _homeSsid;
+                        h.Up.Add(_modemIp);
+                    }
+                };
+                harness.RunUntil(8);
+                Assert.AreEqual(MonitorState.Normal, harness.Status.State);
+                harness.Up.Clear();
+                harness.WifiConnected = false;
+                harness.ConnectedSsid = string.Empty;
+                harness.WifiSoftwareOn = false;
+                harness.EthernetEnabled = false;
+                harness.OnWake = null;
+                harness.RunUntil(70);
+                Assert.AreEqual(0, harness.PresentCount);
+                Assert.AreEqual(MonitorState.Checking, harness.Status.State);
+                harness.RunUntil(75);
+                Assert.AreEqual(0, harness.PresentCount);
+                Assert.AreEqual(MonitorState.Checking, harness.Status.State);
+                harness.RunUntil(76);
+                Assert.AreEqual(1, harness.PresentCount);
+                Assert.AreEqual(MonitorState.Warning, harness.Status.State);
+                Assert.AreEqual(1, harness.Count("PG2005"));
+            }
+        }
+        [TestMethod]
+        public void Tick_WakeClosedAdapters_PersistsBeforeOpeningAndRestoresWhenSignalFoundOrOnStartup()
+        {
+            var settings = new PowerGuardSettings
+            {
+                WakeClosedAdapters = true,
+                RestoreWokenAdapters = true,
+                WakeCheckIntervalSeconds = 60,
+                Devices = new[]
+                {
+                    new PowerDevice("modem", "Modem", true, true, _modemIp, null, true, _homeSsid, null, false, null)
+                }
+            };
+            using (var harness = new MonitorHarness(settings))
+            {
+                harness.WifiSoftwareOn = false;
+                harness.EthernetEnabled = false;
+                harness.OnWake = h =>
+                {
+                    h.WifiConnected = true;
+                    h.ConnectedSsid = _homeSsid;
+                    h.Up.Add(_modemIp);
+                };
+                harness.RunUntil(6);
+                Assert.IsTrue(harness.Status.Armed);
+                Assert.AreEqual(MonitorState.Normal, harness.Status.State);
+                Assert.IsFalse(harness.WifiSoftwareOn);
+                Assert.IsFalse(harness.EthernetEnabled);
+                Assert.AreEqual(0, harness.PersistedWoken.Count);
+                Assert.AreEqual(1, harness.Count("PG2003"));
+                Assert.AreEqual(1, harness.Count("PG2004"));
+                Assert.AreEqual("SaveWoken:2", harness.AdapterCalls[0]);
+                Assert.IsTrue(harness.AdapterCalls[1].StartsWith("Enable:", StringComparison.Ordinal) || harness.AdapterCalls[1].StartsWith("RadioOn:", StringComparison.Ordinal));
+            }
+            var leftover = new[] { new WokenAdapterRecord(MonitorHarness.WifiInterfaceId.ToString("D"), WokenTargetKind.WifiRadio) };
+            using (var startupHarness = new MonitorHarness(settings, TimeSpan.FromMinutes(1), leftover))
+            {
+                startupHarness.WifiSoftwareOn = true;
+                startupHarness.EthernetMediaConnected = true;
+                startupHarness.Up.Add(_modemIp);
+                startupHarness.RunUntil(0);
+                Assert.IsFalse(startupHarness.WifiSoftwareOn);
+                Assert.AreEqual(0, startupHarness.PersistedWoken.Count);
+                Assert.AreEqual(1, startupHarness.Count("PG2006"));
+            }
+        }
+        [TestMethod]
+        public void Tick_UserAlreadyClosedWokenRadio_DoesNotReToggleAndDoesNotForceHardwareOffRadio()
+        {
+            var settings = new PowerGuardSettings
+            {
+                WakeClosedAdapters = true,
+                RestoreWokenAdapters = true,
+                Devices = new[] { new PowerDevice("modem", "Modem", true, false, null, null, true, _homeSsid, null, false, null) }
+            };
+            using (var harness = new MonitorHarness(settings))
+            {
+                harness.WifiHardwareOn = false;
+                harness.WifiSoftwareOn = false;
+                harness.EthernetEnabled = false;
+                harness.RunUntil(10);
+                Assert.AreEqual(MonitorState.LocalNetworkOff, harness.Status.State);
+                Assert.AreEqual(0, harness.AdapterCalls.Count);
+            }
+            var leftover = new[] { new WokenAdapterRecord(MonitorHarness.WifiInterfaceId.ToString("D"), WokenTargetKind.WifiRadio) };
+            var restoreOnlySettings = new PowerGuardSettings
+            {
+                WakeClosedAdapters = false,
+                RestoreWokenAdapters = true,
+                Devices = settings.Devices
+            };
+            using (var userClosedHarness = new MonitorHarness(restoreOnlySettings, TimeSpan.Zero, leftover))
+            {
+                userClosedHarness.WifiSoftwareOn = false;
+                userClosedHarness.RunUntil(0);
+                Assert.AreEqual(0, userClosedHarness.AdapterCalls.Count(x => x.StartsWith("Radio", StringComparison.Ordinal)));
+                Assert.AreEqual(0, userClosedHarness.PersistedWoken.Count);
+            }
+        }
+        [TestMethod]
+        public void Tick_WifiLocationAccessDenied_LogsOnceAndMarksStatusWithoutCrashing()
+        {
+            var settings = new PowerGuardSettings
+            {
+                Devices = new[] { new PowerDevice("modem", "Modem", true, false, null, null, true, _homeSsid, null, false, null) }
+            };
+            using (var harness = new MonitorHarness(settings))
+            {
+                harness.DenyScanAccess = true;
+                harness.RunUntil(30);
+                Assert.IsTrue(harness.Status.WifiLocationDenied);
+                Assert.AreEqual(1, harness.Count("PG2002"));
+            }
+        }
+    }
+}

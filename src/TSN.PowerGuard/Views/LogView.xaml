@@ -12,6 +12,7 @@
         <Grid>
             <DataGrid x:Name="_grid" IsReadOnly="True" VerticalScrollBarVisibility="Auto">
                 <DataGrid.Columns>
+                    <DataGridTextColumn Header="{l:Text log.columnLevel}" Binding="{Binding LevelSymbol}" Width="Auto" />
                     <DataGridTextColumn Header="{l:Text log.columnTime}" Binding="{Binding Time}" Width="Auto" />
                     <DataGridTextColumn Header="{l:Text log.columnId}" Binding="{Binding Id}" Width="Auto" />
                     <DataGridTextColumn Header="{l:Text log.columnText}" Binding="{Binding Text}" Width="*">

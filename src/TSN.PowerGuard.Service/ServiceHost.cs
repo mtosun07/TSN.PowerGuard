@@ -26,19 +26,25 @@ namespace TSN.PowerGuard.Service
             _gate = new object();
             _bootTime = SystemClock.BootTime;
             _log = new EventLogFile(AppPaths.LogFile, AppPaths.OldLogFile, () => DateTime.Now);
-            _settings = LoadSettings();
+            _settings = LoadSettings(out _migratedLegacy);
             ApplyPresentation(_settings);
-            _server = new IpcServer(IpcServer.DefaultPipeName);
-            _monitor = new PowerMonitor(_settings, new SystemClock(), new Pinger(), new WlanClient(), new NetworkAdapters(), _log, new SystemShutdown(() => _translator[_shutdownCommentKey]), new SessionLauncher(_server, Path.Combine(AppDomain.CurrentDomain.BaseDirectory, _applicationFile)), SystemClock.Uptime);
+            var clock = new SystemClock();
+            var pinger = new Pinger();
+            var wifi = new WlanClient();
+            var adapters = new NetworkAdapters();
+            _server = new IpcServer(AppPaths.PipeName);
+            _monitor = new PowerMonitor(_settings, clock, pinger, wifi, adapters, _log, new SystemShutdown(() => _translator[_shutdownCommentKey]), new SessionLauncher(_server, Path.Combine(AppDomain.CurrentDomain.BaseDirectory, _applicationFile)), new FileAdapterStateStore(AppPaths.StateFile), SystemClock.Uptime);
+            _internetMonitor = new InternetMonitor(_settings, clock, pinger, wifi, adapters, _log, new FileMetricStateStore(AppPaths.StateFile));
             _cancellation = new CancellationTokenSource();
             _thread = new Thread(Watch) { IsBackground = true, Name = nameof(PowerMonitor) };
+            _internetThread = new Thread(WatchInternet) { IsBackground = true, Name = nameof(InternetMonitor) };
         }
 
 
 
         private const string _applicationFile = "TSN.PowerGuard.exe";
         private const string _shutdownCommentKey = "shutdown.comment";
-        private const string _firstUplinkName = "Modem";
+        private const string _firstDeviceName = "Modem";
         private const int _versionFieldCount = 3;
 
         private static readonly TimeSpan _stopTimeout = TimeSpan.FromSeconds(10);
@@ -48,11 +54,15 @@ namespace TSN.PowerGuard.Service
         private readonly EventLogFile _log;
         private readonly IpcServer _server;
         private readonly PowerMonitor _monitor;
+        private readonly InternetMonitor _internetMonitor;
         private readonly CancellationTokenSource _cancellation;
         private readonly Thread _thread;
+        private readonly Thread _internetThread;
+        private readonly bool _migratedLegacy;
         private volatile Translator _translator;
         private PowerGuardSettings _settings;
-        private DateTime? _savedPause;
+        private DateTime? _savedPowerPause;
+        private DateTime? _savedInternetPause;
         private int _state;
 
 
@@ -64,6 +74,8 @@ namespace TSN.PowerGuard.Service
             _log.MaxKilobytes = settings.LogMaxKB;
         }
         private void Watch() => _monitor.Run(_cancellation.Token);
+        private void WatchInternet() => _internetMonitor.Run(_cancellation.Token);
+        private MonitorStatus CombinedStatus() => _monitor.Status.WithInternet(_internetMonitor.Status);
         private void Save(IpcChannel channel, PowerGuardSettings settings)
         {
             var validation = SettingsValidator.Validate(settings);
@@ -77,6 +89,7 @@ namespace TSN.PowerGuard.Service
                         ApplyPresentation(settings);
                     }
                     _monitor.ApplySettings(settings);
+                    _internetMonitor.ApplySettings(settings);
                     _log.Write(EventIds.SettingsSaved);
                     _server.Broadcast(IpcMessage.Settings(settings));
                 }
@@ -89,12 +102,17 @@ namespace TSN.PowerGuard.Service
         }
         private void OnStatusChanged(object sender, EventArgs e)
         {
-            var status = _monitor.Status;
-            _server.Broadcast(IpcMessage.Status(status));
-            if (status.PausedUntil == _savedPause)
-                return;
-            _savedPause = status.PausedUntil;
-            PauseStateFile.Save(AppPaths.StateFile, _savedPause, _bootTime);
+            MonitorStatus status;
+            lock (_gate)
+            {
+                status = CombinedStatus();
+                _server.Broadcast(IpcMessage.Status(status));
+                if (status.PausedUntil == _savedPowerPause && status.InternetPausedUntil == _savedInternetPause)
+                    return;
+                _savedPowerPause = status.PausedUntil;
+                _savedInternetPause = status.InternetPausedUntil;
+            }
+            WatcherStateFile.SavePauses(AppPaths.StateFile, _savedPowerPause, _savedInternetPause, _bootTime);
         }
         private void OnMessageReceived(object sender, IpcMessageEventArgs e)
         {
@@ -103,13 +121,27 @@ namespace TSN.PowerGuard.Service
                 case IpcMessageTypes.Hello:
                     lock (_gate)
                         e.Channel.Send(IpcMessage.Settings(_settings));
-                    e.Channel.Send(IpcMessage.Status(_monitor.Status));
+                    e.Channel.Send(IpcMessage.Status(CombinedStatus()));
                     break;
                 case IpcMessageTypes.Pause when e.Message.TryGetMinutes(out var minutes):
                     _monitor.Pause(TimeSpan.FromMinutes(minutes));
                     break;
                 case IpcMessageTypes.Resume:
                     _monitor.Resume();
+                    break;
+                case IpcMessageTypes.PauseInternet when e.Message.TryGetMinutes(out var internetMinutes):
+                    _internetMonitor.Pause(TimeSpan.FromMinutes(internetMinutes));
+                    break;
+                case IpcMessageTypes.ResumeInternet:
+                    _internetMonitor.Resume();
+                    break;
+                case IpcMessageTypes.PauseBoth when e.Message.TryGetMinutes(out var bothMinutes):
+                    _monitor.Pause(TimeSpan.FromMinutes(bothMinutes));
+                    _internetMonitor.Pause(TimeSpan.FromMinutes(bothMinutes));
+                    break;
+                case IpcMessageTypes.ResumeBoth:
+                    _monitor.Resume();
+                    _internetMonitor.Resume();
                     break;
                 case IpcMessageTypes.Answer when e.Message.TryGetAnswer(out var answer):
                     _monitor.Answer(answer);
@@ -123,14 +155,28 @@ namespace TSN.PowerGuard.Service
             }
         }
 
-        private static PowerGuardSettings LoadSettings()
+        private static PowerGuardSettings LoadSettings(out bool migratedLegacy)
         {
+            migratedLegacy = false;
             if (File.Exists(AppPaths.ConfigFile))
-                return SettingsFile.TryLoad(AppPaths.ConfigFile, out var loaded) ? loaded : new PowerGuardSettings();
+            {
+                if (!SettingsFile.TryLoad(AppPaths.ConfigFile, out var loaded, out migratedLegacy))
+                    return new PowerGuardSettings();
+                if (migratedLegacy)
+                    try
+                    {
+                        SettingsFile.BackupLegacyIfNeeded(AppPaths.ConfigFile, AppPaths.LegacyConfigBackupFile);
+                        SettingsFile.Save(AppPaths.ConfigFile, loaded);
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                    }
+                return loaded;
+            }
             var settings = new PowerGuardSettings();
             var gateway = NetworkAdapters.GetDefaultGateway();
             if (gateway != null)
-                settings.Uplinks = new[] { new Uplink(_firstUplinkName, gateway, ConnectionKind.Automatic, null, true) };
+                settings.Devices = new[] { new PowerDevice(null, _firstDeviceName, true, true, gateway, string.Empty, false, string.Empty, string.Empty, false, string.Empty) };
             try
             {
                 SettingsFile.Save(AppPaths.ConfigFile, settings);
@@ -146,13 +192,20 @@ namespace TSN.PowerGuard.Service
             if (Interlocked.CompareExchange(ref _state, 1, 0) != 0)
                 return;
             _log.Write(EventIds.WatcherStarted, typeof(ServiceHost).Assembly.GetName().Version.ToString(_versionFieldCount));
-            var pause = PauseStateFile.Load(AppPaths.StateFile, DateTime.Now, _bootTime);
-            if (pause.HasValue)
-                _monitor.Pause(pause.Value);
+            if (_migratedLegacy)
+                _log.Write(EventIds.SettingsMigrated);
+            var powerPause = WatcherStateFile.LoadPowerPause(AppPaths.StateFile, DateTime.Now, _bootTime);
+            if (powerPause.HasValue)
+                _monitor.Pause(powerPause.Value);
+            var internetPause = WatcherStateFile.LoadInternetPause(AppPaths.StateFile, DateTime.Now, _bootTime);
+            if (internetPause.HasValue)
+                _internetMonitor.Pause(internetPause.Value);
             _monitor.StatusChanged += OnStatusChanged;
+            _internetMonitor.StatusChanged += OnStatusChanged;
             _server.MessageReceived += OnMessageReceived;
             _server.Start();
             _thread.Start();
+            _internetThread.Start();
         }
         public void NotifyResumed() => _monitor.NotifyResumed();
         public void Dispose()
@@ -161,14 +214,17 @@ namespace TSN.PowerGuard.Service
             if (state == 2)
                 return;
             _cancellation.Cancel();
-            if (state == 1 && _thread.Join(_stopTimeout))
+            var threadsStopped = state != 1 || (_thread.Join(_stopTimeout) && _internetThread.Join(_stopTimeout));
+            if (state == 1 && threadsStopped)
                 _log.Write(EventIds.WatcherStopped);
             _monitor.StatusChanged -= OnStatusChanged;
+            _internetMonitor.StatusChanged -= OnStatusChanged;
             _server.MessageReceived -= OnMessageReceived;
             _server.Dispose();
-            if (state == 0 || !_thread.IsAlive)
+            if (state == 0 || (!_thread.IsAlive && !_internetThread.IsAlive))
             {
                 _monitor.Dispose();
+                _internetMonitor.Dispose();
                 _cancellation.Dispose();
             }
         }

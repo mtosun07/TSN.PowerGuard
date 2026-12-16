@@ -8,62 +8,84 @@ using TSN.PowerGuard.Monitoring;
 
 namespace TSN.PowerGuard.Tests.Monitoring
 {
-    internal sealed class MonitorHarness : IClock, IPinger, IWifiClient, INetworkAdapters, IEventLog, ISystemShutdown, IAlertPresenter, IDisposable
+    internal sealed class MonitorHarness : IClock, IPinger, IWifiClient, INetworkAdapters, IEventLog, ISystemShutdown, IAlertPresenter, IAdapterStateStore, IDisposable
     {
-        public MonitorHarness(PowerGuardSettings settings) : this(settings, TimeSpan.Zero) { }
-        public MonitorHarness(PowerGuardSettings settings, TimeSpan uptime)
+        public MonitorHarness(PowerGuardSettings settings) : this(settings, TimeSpan.Zero, null) { }
+        public MonitorHarness(PowerGuardSettings settings, TimeSpan uptime) : this(settings, uptime, null) { }
+        public MonitorHarness(PowerGuardSettings settings, TimeSpan uptime, IReadOnlyList<WokenAdapterRecord> initialWoken)
         {
             _events = new List<string>();
             _statuses = new List<MonitorStatus>();
             _up = new HashSet<string>(StringComparer.Ordinal);
-            _networks = new Dictionary<string, string>(StringComparer.Ordinal);
-            _inRange = new HashSet<string>(StringComparer.Ordinal);
-            _unjoinable = new HashSet<string>(StringComparer.Ordinal);
-            _connectRequests = new List<string>();
             _routes = new Dictionary<string, string>(StringComparer.Ordinal);
-            _unusable = new HashSet<string>(StringComparer.Ordinal);
+            _unusable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            _offSubnetAdapters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            _bssEntries = new List<WifiBssEntry>();
+            _persistedWoken = initialWoken != null ? new List<WokenAdapterRecord>(initialWoken) : new List<WokenAdapterRecord>();
+            _wokenSaves = new List<IReadOnlyList<WokenAdapterRecord>>();
             _shutdownRequests = new List<bool>();
-            _monitor = new PowerMonitor(settings, this, this, this, this, this, this, this, uptime);
+            _adapterCalls = new List<string>();
+            _profileSsids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            WifiSoftwareOn = true;
+            WifiHardwareOn = true;
+            WifiAdapterEnabled = true;
+            EthernetEnabled = true;
+            _monitor = new PowerMonitor(settings, this, this, this, this, this, this, this, this, uptime);
             _monitor.StatusChanged += (sender, e) => _statuses.Add(_monitor.Status);
         }
 
 
 
-        private const double _joinSeconds = 3;
+        public static readonly Guid WifiInterfaceId = new Guid("11111111-1111-1111-1111-111111111111");
+        public static readonly string WifiAdapterId = WifiInterfaceId.ToString("B");
+        public const string EthernetAdapterId = "{22222222-2222-2222-2222-222222222222}";
+        public static readonly DateTime Start = new DateTime(2026, 3, 9, 12, 0, 0, DateTimeKind.Local);
+        public static readonly DateTime StartUtc = new DateTime(2026, 3, 9, 9, 0, 0, DateTimeKind.Utc);
 
         private readonly PowerMonitor _monitor;
         private readonly List<string> _events;
         private readonly List<MonitorStatus> _statuses;
         private readonly HashSet<string> _up;
-        private readonly Dictionary<string, string> _networks;
-        private readonly HashSet<string> _inRange;
-        private readonly HashSet<string> _unjoinable;
-        private readonly List<string> _connectRequests;
         private readonly Dictionary<string, string> _routes;
         private readonly HashSet<string> _unusable;
+        private readonly HashSet<string> _offSubnetAdapters;
+        private readonly List<WifiBssEntry> _bssEntries;
+        private readonly List<WokenAdapterRecord> _persistedWoken;
+        private readonly List<IReadOnlyList<WokenAdapterRecord>> _wokenSaves;
         private readonly List<bool> _shutdownRequests;
+        private readonly List<string> _adapterCalls;
+        private readonly Dictionary<string, string> _profileSsids;
         private TimeSpan _elapsed;
         private TimeSpan _nextTick;
-        private TimeSpan _joinAt;
-        private string _joining;
-        private string _profile;
-
-        public static readonly DateTime Start = new DateTime(2026, 3, 9, 12, 0, 0, DateTimeKind.Local);
 
         public PowerMonitor Monitor => _monitor;
         public MonitorStatus Status => _monitor.Status;
         public List<MonitorStatus> Statuses => _statuses;
         public HashSet<string> Up => _up;
-        public Dictionary<string, string> Networks => _networks;
-        public HashSet<string> InRange => _inRange;
-        public HashSet<string> Unjoinable => _unjoinable;
-        public List<string> ConnectRequests => _connectRequests;
         public Dictionary<string, string> Routes => _routes;
         public HashSet<string> Unusable => _unusable;
+        public HashSet<string> OffSubnetAdapters => _offSubnetAdapters;
+        public List<WifiBssEntry> BssEntries => _bssEntries;
+        public List<WokenAdapterRecord> PersistedWoken => _persistedWoken;
+        public List<IReadOnlyList<WokenAdapterRecord>> WokenSaves => _wokenSaves;
         public List<bool> ShutdownRequests => _shutdownRequests;
+        public List<string> AdapterCalls => _adapterCalls;
+        public Dictionary<string, string> ProfileSsids => _profileSsids;
+        public MetricOverrideRecord MetricOverride { get; set; }
         public TimeSpan ClockShift { get; set; }
-        public bool IsAvailable { get; set; } = true;
-        public bool AcceptConnect { get; set; } = true;
+        public bool WifiSoftwareOn { get; set; }
+        public bool WifiHardwareOn { get; set; }
+        public bool WifiAdapterEnabled { get; set; }
+        public bool WifiConnected { get; set; }
+        public string ConnectedProfile { get; set; } = string.Empty;
+        public string ConnectedSsid { get; set; } = string.Empty;
+        public string ConnectedBssid { get; set; } = string.Empty;
+        public bool EthernetEnabled { get; set; }
+        public bool EthernetMediaConnected { get; set; }
+        public bool DenyScanAccess { get; set; }
+        public bool FailWakeOperations { get; set; }
+        public Action<MonitorHarness> OnScan { get; set; }
+        public Action<MonitorHarness> OnWake { get; set; }
         public string ShutdownError { get; set; }
         public string PresentError { get; set; }
         public int ScanCount { get; private set; }
@@ -73,24 +95,8 @@ namespace TSN.PowerGuard.Tests.Monitoring
         public int LastAttempts { get; private set; }
         public MonitorState StateAtShutdown { get; private set; }
         public DateTime Now => Start + _elapsed + ClockShift;
+        public DateTime UtcNow => StartUtc + _elapsed;
         public TimeSpan Elapsed => _elapsed;
-        public string CurrentProfile
-        {
-            get
-            {
-                if (_joining != null && _elapsed >= _joinAt)
-                {
-                    _profile = _joining;
-                    _joining = null;
-                }
-                return _profile;
-            }
-            set
-            {
-                _profile = value;
-                _joining = null;
-            }
-        }
 
 
 
@@ -99,7 +105,6 @@ namespace TSN.PowerGuard.Tests.Monitoring
             _nextTick = _elapsed;
             RunUntil(_elapsed.TotalSeconds);
         }
-        private bool IsReachable(string address) => _up.Contains(address) && (!_networks.TryGetValue(address, out var profile) || string.Equals(profile, CurrentProfile, StringComparison.Ordinal));
 
         public void RunUntil(double seconds)
         {
@@ -153,24 +158,104 @@ namespace TSN.PowerGuard.Tests.Monitoring
             PingCount++;
             LastTimeout = timeoutMilliseconds;
             LastAttempts = attempts;
-            return addresses.Select(IsReachable).ToArray();
+            return addresses.Select(x => _up.Contains(x)).ToArray();
         }
-        public void Scan() => ScanCount++;
-        public bool IsProfileInRange(string profile) => _inRange.Contains(profile);
-        public bool Connect(string profile)
+        public IReadOnlyList<WifiAdapterState> GetAdapters() => WifiAdapterEnabled ? new[] { new WifiAdapterState(WifiInterfaceId, WifiSoftwareOn, WifiHardwareOn, WifiConnected, ConnectedProfile, ConnectedSsid, ConnectedBssid) } : Array.Empty<WifiAdapterState>();
+        public WifiScanOutcome StartScan()
         {
-            _connectRequests.Add(profile);
-            if (!AcceptConnect)
+            ScanCount++;
+            if (DenyScanAccess)
+                return WifiScanOutcome.AccessDenied;
+            if (!WifiAdapterEnabled || !WifiSoftwareOn || !WifiHardwareOn)
+                return WifiScanOutcome.NoUsableAdapter;
+            OnScan?.Invoke(this);
+            return WifiScanOutcome.Started;
+        }
+        public WifiBssResult GetVisibleNetworks() => new WifiBssResult(DenyScanAccess ? Array.Empty<WifiBssEntry>() : _bssEntries.ToArray(), DenyScanAccess);
+        public bool SetSoftwareRadio(Guid interfaceId, bool turnOn)
+        {
+            _adapterCalls.Add((turnOn ? "RadioOn:" : "RadioOff:") + interfaceId.ToString("D"));
+            if (FailWakeOperations || interfaceId != WifiInterfaceId || !WifiHardwareOn)
                 return false;
-            if (_inRange.Contains(profile) && !_unjoinable.Contains(profile))
-            {
-                _joining = profile;
-                _joinAt = _elapsed + TimeSpan.FromSeconds(_joinSeconds);
-            }
+            WifiSoftwareOn = turnOn;
+            if (turnOn)
+                OnWake?.Invoke(this);
             return true;
         }
-        public string FindAdapter(string address) => _routes.TryGetValue(address, out var adapter) ? adapter : null;
-        public bool IsUsable(string adapterId) => !_unusable.Contains(adapterId);
+        public bool Connect(string profile)
+        {
+            _adapterCalls.Add("Connect:" + profile);
+            return !string.IsNullOrEmpty(profile) && WifiAdapterEnabled && WifiSoftwareOn && WifiHardwareOn;
+        }
+        public string GetProfileSsid(string profile) => !string.IsNullOrEmpty(profile) && _profileSsids.TryGetValue(profile, out var ssid) ? ssid : profile ?? string.Empty;
+        public bool TryApplyLowMetric(string adapterId, out MetricOverrideRecord previousState)
+        {
+            _adapterCalls.Add("MetricLow:" + adapterId);
+            previousState = new MetricOverrideRecord(adapterId, 7, true, 25);
+            MetricOverride = previousState;
+            return EthernetEnabled;
+        }
+        public bool TryRestoreMetric(MetricOverrideRecord state)
+        {
+            _adapterCalls.Add("MetricRestore:" + (state?.AdapterId ?? string.Empty));
+            MetricOverride = null;
+            return state != null;
+        }
+        public string FindAdapter(string address)
+        {
+            if (_routes.TryGetValue(address, out var adapter))
+                return adapter;
+            if (WifiAdapterEnabled && WifiSoftwareOn && WifiHardwareOn && !_unusable.Contains(WifiAdapterId))
+                return WifiAdapterId;
+            if (EthernetEnabled && EthernetMediaConnected && !_unusable.Contains(EthernetAdapterId))
+                return EthernetAdapterId;
+            return null;
+        }
+        public bool IsUsable(string adapterId)
+        {
+            if (_unusable.Contains(adapterId))
+                return false;
+            if (string.Equals(adapterId, WifiAdapterId, StringComparison.OrdinalIgnoreCase))
+                return WifiAdapterEnabled && WifiSoftwareOn && WifiHardwareOn;
+            if (string.Equals(adapterId, EthernetAdapterId, StringComparison.OrdinalIgnoreCase))
+                return EthernetEnabled;
+            return true;
+        }
+        public bool IsAddressOnAdapterSubnet(string address, string adapterId) => !string.IsNullOrEmpty(adapterId) && IsUsable(adapterId) && !_offSubnetAdapters.Contains(adapterId);
+        public IReadOnlyList<PhysicalAdapterInfo> GetPhysicalAdapters() => new[]
+        {
+            new PhysicalAdapterInfo(WifiAdapterId, "Wi-Fi", PhysicalAdapterKind.Wifi, WifiAdapterEnabled, WifiConnected),
+            new PhysicalAdapterInfo(EthernetAdapterId, "Ethernet", PhysicalAdapterKind.Ethernet, EthernetEnabled, EthernetMediaConnected)
+        };
+        public bool SetAdapterEnabled(string adapterId, bool enabled)
+        {
+            _adapterCalls.Add((enabled ? "Enable:" : "Disable:") + adapterId);
+            if (FailWakeOperations)
+                return false;
+            if (string.Equals(adapterId, EthernetAdapterId, StringComparison.OrdinalIgnoreCase))
+            {
+                EthernetEnabled = enabled;
+                if (enabled)
+                    OnWake?.Invoke(this);
+                return true;
+            }
+            if (string.Equals(adapterId, WifiAdapterId, StringComparison.OrdinalIgnoreCase))
+            {
+                WifiAdapterEnabled = enabled;
+                if (enabled)
+                    OnWake?.Invoke(this);
+                return true;
+            }
+            return false;
+        }
+        public IReadOnlyList<WokenAdapterRecord> LoadWokenAdapters() => _persistedWoken.ToArray();
+        public void SaveWokenAdapters(IReadOnlyList<WokenAdapterRecord> adapters)
+        {
+            _adapterCalls.Add("SaveWoken:" + adapters.Count);
+            _persistedWoken.Clear();
+            _persistedWoken.AddRange(adapters);
+            _wokenSaves.Add(adapters.ToArray());
+        }
         public void Write(string eventId, params object[] values) => _events.Add(string.Join("|", new[] { eventId }.Concat(values.Select(x => Convert.ToString(x, CultureInfo.InvariantCulture)))));
         public bool TryShutdown(bool forceCloseApplications, out string reason)
         {

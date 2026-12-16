@@ -42,7 +42,7 @@ namespace TSN.PowerGuard.Ipc
         private readonly JsonValue _json;
 
         /// <summary>The version of the protocol.</summary>
-        public const int ProtocolVersion = 1;
+        public const int ProtocolVersion = 2;
 
         /// <summary>Gets the version of the protocol the sender uses.</summary>
         public int Version => _version;
@@ -109,6 +109,20 @@ namespace TSN.PowerGuard.Ipc
         /// <summary>Creates a request to end the pause.</summary>
         /// <returns>The message.</returns>
         public static IpcMessage Resume() => Create(IpcMessageTypes.Resume);
+        /// <summary>Creates a request to pause the internet watcher.</summary>
+        /// <param name="minutes">The length of the pause in minutes.</param>
+        /// <returns>The message.</returns>
+        public static IpcMessage PauseInternet(int minutes) => Create(IpcMessageTypes.PauseInternet, new KeyValuePair<string, JsonValue>(_minutesKey, JsonValue.FromNumber(minutes)));
+        /// <summary>Creates a request to resume the internet watcher.</summary>
+        /// <returns>The message.</returns>
+        public static IpcMessage ResumeInternet() => Create(IpcMessageTypes.ResumeInternet);
+        /// <summary>Creates a request to pause both watchers.</summary>
+        /// <param name="minutes">The length of the pause in minutes.</param>
+        /// <returns>The message.</returns>
+        public static IpcMessage PauseBoth(int minutes) => Create(IpcMessageTypes.PauseBoth, new KeyValuePair<string, JsonValue>(_minutesKey, JsonValue.FromNumber(minutes)));
+        /// <summary>Creates a request to resume both watchers.</summary>
+        /// <returns>The message.</returns>
+        public static IpcMessage ResumeBoth() => Create(IpcMessageTypes.ResumeBoth);
         /// <summary>Creates the message that carries the answer a user gave to a warning.</summary>
         /// <param name="answer">The answer.</param>
         /// <returns>The message.</returns>

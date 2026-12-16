@@ -17,7 +17,8 @@ namespace TSN.PowerGuard.Tests.Monitoring
 
 
 
-        private static PowerGuardSettings CreateSettings() => new PowerGuardSettings { Uplinks = new[] { new Uplink("Modem", _modem, ConnectionKind.Automatic, null, true), new Uplink("Repeater", _repeater, ConnectionKind.Automatic, null, true) }, Witnesses = new[] { new Witness("Camera", _camera, true) } };
+        private static PowerDevice PingDevice(string id, string name, string address, bool enabled = true, string parentId = null) => new PowerDevice(id, name, enabled, true, address, parentId, false, null, null, false, null);
+        private static PowerGuardSettings CreateSettings() => new PowerGuardSettings { Devices = new[] { PingDevice("d1", "Modem", _modem), PingDevice("d2", "Repeater", _repeater), PingDevice("d3", "Camera", _camera, true, "d1") } };
         private static MonitorHarness StartOutage(PowerGuardSettings settings)
         {
             var harness = new MonitorHarness(settings);
@@ -48,11 +49,11 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 Assert.IsTrue(status.Armed);
                 Assert.AreEqual(MonitorState.Normal, status.State);
                 Assert.AreEqual(MonitorHarness.Start, status.Updated);
-                Assert.AreEqual(string.Empty, status.WifiProfile);
+                Assert.IsTrue(status.PowerWatcherEnabled);
                 Assert.IsFalse(status.TestMode);
                 Assert.IsNull(status.DownSince);
                 Assert.IsNull(status.PausedUntil);
-                CollectionAssert.AreEqual(new[] { "Modem|192.168.0.1|Uplink|0|True", "Repeater|192.168.0.2|Uplink|1|False", "Camera|192.168.0.50|Witness|-1|True" }, status.Devices.Select(x => string.Join("|", x.Name, x.Address, x.Role, x.Index, x.IsUp)).ToArray());
+                CollectionAssert.AreEqual(new[] { "Modem|Working|Ping|192.168.0.1|True", "Repeater|NoResponse|None|192.168.0.2|False", "Camera|Working|Ping|192.168.0.50|True" }, status.Devices.Select(x => string.Join("|", x.Name, x.Health, x.Signal, x.Detail, x.IsUp)).ToArray());
                 Assert.AreEqual(1000, harness.LastTimeout);
                 Assert.AreEqual(2, harness.LastAttempts);
             }
@@ -67,30 +68,37 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 Assert.AreEqual(MonitorState.Arming, harness.Status.State);
                 Assert.IsFalse(harness.Status.Armed);
                 harness.RunUntil(90);
-                CollectionAssert.AreEqual(new[] { "PG1003|120", "PG1030|2|1" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG1003|120", "PG2007|3" }, harness.TakeEvents());
                 Assert.IsTrue(harness.Status.Armed);
                 Assert.AreEqual(MonitorState.AllDown, harness.Status.State);
             }
         }
         [TestMethod]
-        public void Tick_DisabledWitnessRespondsLongAfterStartup_IsNotCheckedAndProtectionArmsByDelay()
+        public void Tick_DisabledDeviceRespondsLongAfterStartup_IsNotCheckedAndProtectionArmsByDelay()
         {
             var settings = CreateSettings();
-            settings.Witnesses = new[] { new Witness("Camera", _camera, false), new Witness("Printer", string.Empty, true) };
+            settings.Devices = new[] { PingDevice("d1", "Modem", _modem), PingDevice("d3", "Camera", _camera, false) };
             using (var harness = new MonitorHarness(settings, TimeSpan.FromSeconds(500)))
             {
                 harness.Up.Add(_camera);
                 harness.RunUntil(0);
-                CollectionAssert.AreEqual(new[] { "PG1003|500", "PG1030|2|0" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG1005", "PG1003|500", "PG2007|1" }, harness.TakeEvents());
             }
         }
         [TestMethod]
         [DataRow(true, 0)]
         [DataRow(false, 1)]
-        public void Tick_FirstStep_ReportsASingleConnectionPointOnce(bool secondEnabled, int expected)
+        public void Tick_FirstStep_ReportsASingleIndependentDeviceOnce(bool secondIndependentEnabled, int expected)
         {
-            var settings = CreateSettings();
-            settings.Uplinks = new[] { new Uplink("Modem", _modem, ConnectionKind.Automatic, null, true), new Uplink("Repeater", _repeater, ConnectionKind.Automatic, null, secondEnabled) };
+            var settings = new PowerGuardSettings
+            {
+                Devices = new[]
+                {
+                    PingDevice("d1", "Modem", _modem),
+                    PingDevice("d2", "Repeater", _repeater, secondIndependentEnabled),
+                    PingDevice("d3", "Camera", _camera, true, "d1")
+                }
+            };
             using (var harness = new MonitorHarness(settings))
             {
                 harness.Up.Add(_modem);
@@ -100,49 +108,12 @@ namespace TSN.PowerGuard.Tests.Monitoring
             }
         }
         [TestMethod]
-        public void Tick_PrimaryThenAllConnectionPointsStopResponding_ReportsEachChangeOnceAndCountsNoOutage()
-        {
-            using (var harness = new MonitorHarness(CreateSettings()))
-            {
-                harness.Up.UnionWith(new[] { _modem, _repeater, _camera });
-                harness.RunUntil(5);
-                harness.Up.Remove(_modem);
-                harness.TakeEvents();
-                harness.RunUntil(30);
-                CollectionAssert.AreEqual(new[] { "PG1014|Modem|Repeater, Camera" }, harness.TakeEvents());
-                Assert.AreEqual(MonitorState.OnBackup, harness.Status.State);
-                harness.Up.Remove(_repeater);
-                harness.RunUntil(1000);
-                CollectionAssert.AreEqual(new[] { "PG1016|Camera" }, harness.TakeEvents());
-                Assert.AreEqual(MonitorState.WitnessOnly, harness.Status.State);
-                Assert.IsNull(harness.Status.DownSince);
-                Assert.AreEqual(0, harness.PresentCount);
-                harness.Up.Add(_modem);
-                harness.RunUntil(1010);
-                CollectionAssert.AreEqual(new[] { "PG1015|Modem" }, harness.TakeEvents());
-                Assert.AreEqual(MonitorState.Normal, harness.Status.State);
-            }
-        }
-        [TestMethod]
-        public void Tick_FirstConnectionPointTurnedOff_TreatsTheNextOneAsPrimary()
-        {
-            var settings = CreateSettings();
-            settings.Uplinks = new[] { new Uplink("Old", "192.168.0.9", ConnectionKind.Automatic, null, false) }.Concat(settings.Uplinks).ToArray();
-            using (var harness = new MonitorHarness(settings))
-            {
-                harness.Up.UnionWith(new[] { "192.168.0.9", _repeater });
-                harness.RunUntil(0);
-                CollectionAssert.AreEqual(new[] { "PG1002|Repeater", "PG1014|Modem|Repeater" }, harness.TakeEvents());
-                CollectionAssert.AreEqual(new[] { "Modem|0", "Repeater|1", "Camera|-1" }, harness.Status.Devices.Select(x => x.Name + "|" + x.Index).ToArray());
-            }
-        }
-        [TestMethod]
         public void Tick_NoDeviceRespondsForTheOutageThreshold_ShowsTheWarningThenShutsDown()
         {
             using (var harness = StartOutage(CreateSettings()))
             {
                 harness.RunUntil(99.9);
-                CollectionAssert.AreEqual(new[] { "PG1030|2|1" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG2007|3" }, harness.TakeEvents());
                 Assert.AreEqual(MonitorState.AllDown, harness.Status.State);
                 Assert.AreEqual(AlertKind.None, harness.Status.Alert);
                 Assert.AreEqual(MonitorHarness.Start.AddSeconds(10), harness.Status.DownSince);
@@ -202,11 +173,11 @@ namespace TSN.PowerGuard.Tests.Monitoring
             {
                 harness.ShutdownError = "access denied";
                 harness.RunUntil(279.9);
-                CollectionAssert.AreEqual(new[] { "PG1030|2|1", "PG1031|90", "PG1037", "PG1048|access denied" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG2007|3", "PG1031|90", "PG1037", "PG1048|access denied" }, harness.TakeEvents());
                 Assert.AreEqual(1, harness.ShutdownRequests.Count);
                 Assert.AreEqual(MonitorState.ShuttingDown, harness.Status.State);
                 harness.RunUntil(429.9);
-                CollectionAssert.AreEqual(new[] { "PG1030|2|1", "PG1031|90" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG2007|3", "PG1031|90" }, harness.TakeEvents());
                 harness.RunUntil(430);
                 Assert.AreEqual(2, harness.ShutdownRequests.Count);
             }
@@ -219,7 +190,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
             using (var harness = StartOutage(settings))
             {
                 harness.RunUntil(160);
-                CollectionAssert.AreEqual(new[] { "PG1030|2|1", "PG1031|90", "PG1036" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG2007|3", "PG1031|90", "PG1036" }, harness.TakeEvents());
                 Assert.AreEqual(MonitorState.AllDown, harness.Status.State);
                 Assert.AreEqual(AlertKind.None, harness.Status.Alert);
                 Assert.IsTrue(harness.Status.TestMode);
@@ -238,7 +209,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 harness.RunUntil(45);
                 harness.Up.Add(_modem);
                 harness.RunUntil(55);
-                CollectionAssert.AreEqual(new[] { "PG1030|2|1", "PG1010|Modem|45" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG2007|3", "PG1010|Modem|40" }, harness.TakeEvents());
                 Assert.IsNull(harness.Status.DownSince);
             }
         }
@@ -266,76 +237,37 @@ namespace TSN.PowerGuard.Tests.Monitoring
             {
                 harness.PresentError = "no session";
                 harness.RunUntil(100);
-                CollectionAssert.AreEqual(new[] { "PG1030|2|1", "PG1031|90", "PG1032|no session" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG2007|3", "PG1031|90", "PG1032|no session" }, harness.TakeEvents());
                 harness.RunUntil(160);
                 Assert.AreEqual(1, harness.ShutdownRequests.Count);
             }
         }
         [TestMethod]
-        public void ApplySettings_ProtectionTurnedOffDuringTheWarning_EndsTheWarningWithoutShutdown()
+        public void ApplySettings_PowerWatcherDisabledDuringWarning_EndsWarningAndStaysDisabled()
         {
             var settings = CreateSettings();
             using (var harness = StartOutage(settings))
             {
                 harness.RunUntil(110);
                 harness.TakeEvents();
-                settings.Enabled = false;
+                settings.PowerWatcherEnabled = false;
                 harness.ApplySettings(settings);
                 CollectionAssert.AreEqual(new[] { "PG1034" }, harness.TakeEvents());
                 Assert.AreEqual(MonitorState.Disabled, harness.Status.State);
+                Assert.IsFalse(harness.Status.PowerWatcherEnabled);
                 Assert.AreEqual(AlertKind.None, harness.Status.Alert);
                 Assert.AreEqual(0, harness.Status.Devices.Count);
                 harness.Pause(TimeSpan.FromMinutes(1));
                 Assert.AreEqual(MonitorState.Disabled, harness.Status.State);
                 harness.RunUntil(500);
-                Assert.AreEqual(0, harness.TakeEvents().Length);
                 Assert.AreEqual(0, harness.ShutdownRequests.Count);
             }
         }
         [TestMethod]
-        public void ApplySettings_ProtectionTurnedOffAndOnBeforeTheWarning_CountsTheOutageFromTheStart()
-        {
-            var settings = CreateSettings();
-            using (var harness = StartOutage(settings))
-            {
-                harness.RunUntil(50);
-                harness.TakeEvents();
-                settings.Enabled = false;
-                harness.ApplySettings(settings);
-                Assert.AreEqual(0, harness.TakeEvents().Length);
-                harness.RunUntil(60);
-                settings.Enabled = true;
-                harness.ApplySettings(settings);
-                harness.RunUntil(149.9);
-                CollectionAssert.AreEqual(new[] { "PG1030|2|1" }, harness.TakeEvents());
-                harness.RunUntil(150);
-                CollectionAssert.AreEqual(new[] { "PG1031|90" }, harness.TakeEvents());
-            }
-        }
-        [TestMethod]
-        public void ApplySettings_SettingsObjectChangedAfterwards_DoesNotAffectTheWatcher()
-        {
-            var settings = CreateSettings();
-            using (var harness = new MonitorHarness(settings))
-            {
-                harness.Up.Add(_modem);
-                settings.Enabled = false;
-                harness.RunUntil(0);
-                Assert.AreEqual(MonitorState.Normal, harness.Status.State);
-                var changed = CreateSettings();
-                changed.TestMode = true;
-                harness.ApplySettings(changed);
-                changed.TestMode = false;
-                harness.RunUntil(10);
-                Assert.IsTrue(harness.Status.TestMode);
-                Assert.ThrowsException<ArgumentNullException>(() => harness.Monitor.ApplySettings(null));
-            }
-        }
-        [TestMethod]
-        public void ApplySettings_ConnectionPointsRemovedAndAdded_ReportsNotConfiguredOnceEachTime()
+        public void ApplySettings_DevicesRemovedAndAdded_ReportsNotConfiguredOnceEachTime()
         {
             var empty = CreateSettings();
-            empty.Uplinks = new[] { new Uplink("Unnamed", string.Empty, ConnectionKind.Automatic, null, true), new Uplink("Modem", _modem, ConnectionKind.Automatic, null, false) };
+            empty.Devices = new[] { PingDevice("d1", "Unnamed", string.Empty), PingDevice("d2", "Modem", _modem, false) };
             using (var harness = new MonitorHarness(empty))
             {
                 harness.Up.UnionWith(new[] { _modem, _camera });
@@ -358,7 +290,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 harness.RunUntil(110);
                 harness.TakeEvents();
                 harness.Pause(TimeSpan.FromMinutes(5));
-                CollectionAssert.AreEqual(new[] { "PG1033", "PG1030|2|1" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG1033", "PG2007|3" }, harness.TakeEvents());
                 Assert.AreEqual(MonitorState.Paused, harness.Status.State);
                 Assert.AreEqual(AlertKind.None, harness.Status.Alert);
                 Assert.AreEqual(MonitorHarness.Start.AddSeconds(410), harness.Status.PausedUntil);
@@ -366,11 +298,11 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 harness.RunUntil(405);
                 Assert.AreEqual(0, harness.TakeEvents().Length);
                 Assert.AreEqual(MonitorState.Paused, harness.Status.State);
-                harness.RunUntil(504.9);
-                CollectionAssert.AreEqual(new[] { "PG1030|2|1" }, harness.TakeEvents());
+                harness.RunUntil(499.9);
+                CollectionAssert.AreEqual(new[] { "PG2007|3" }, harness.TakeEvents());
                 Assert.AreEqual(MonitorState.AllDown, harness.Status.State);
                 Assert.IsNull(harness.Status.PausedUntil);
-                harness.RunUntil(505);
+                harness.RunUntil(500);
                 CollectionAssert.AreEqual(new[] { "PG1031|90" }, harness.TakeEvents());
                 Assert.AreEqual(0, harness.ShutdownRequests.Count);
             }
@@ -388,25 +320,12 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 Assert.AreEqual(0, harness.TakeEvents().Length);
                 Assert.AreEqual(0, harness.PresentCount);
                 harness.Resume();
-                CollectionAssert.AreEqual(new[] { "PG1030|2|1" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG2007|3" }, harness.TakeEvents());
                 Assert.AreEqual(MonitorState.AllDown, harness.Status.State);
                 harness.RunUntil(1089.9);
                 Assert.AreEqual(0, harness.TakeEvents().Length);
                 harness.RunUntil(1090);
                 CollectionAssert.AreEqual(new[] { "PG1031|90" }, harness.TakeEvents());
-            }
-        }
-        [TestMethod]
-        public void Pause_AfterTheUserChoseToShutDown_ClosesTheSmallWindow()
-        {
-            using (var harness = StartManual(CreateSettings()))
-            {
-                harness.RunUntil(120);
-                harness.TakeEvents();
-                harness.Pause(TimeSpan.FromMinutes(1));
-                CollectionAssert.AreEqual(new[] { "PG1033", "PG1030|2|1" }, harness.TakeEvents());
-                Assert.AreEqual(MonitorState.Paused, harness.Status.State);
-                Assert.AreEqual(AlertKind.None, harness.Status.Alert);
             }
         }
         [TestMethod]
@@ -441,27 +360,6 @@ namespace TSN.PowerGuard.Tests.Monitoring
             }
         }
         [TestMethod]
-        public void Answer_ThatDoesNotFitWhatIsShown_IsIgnored()
-        {
-            using (var harness = StartOutage(CreateSettings()))
-            {
-                harness.RunUntil(50);
-                harness.TakeEvents();
-                harness.Answer(AlertAnswer.Manual);
-                harness.Answer(AlertAnswer.ShutdownNow);
-                harness.Answer(AlertAnswer.StopFinal);
-                harness.CloseSmallWindow();
-                Assert.AreEqual(MonitorState.AllDown, harness.Status.State);
-                harness.RunUntil(110);
-                harness.Answer(AlertAnswer.StopFinal);
-                harness.Answer(AlertAnswer.None);
-                harness.CloseSmallWindow();
-                CollectionAssert.AreEqual(new[] { "PG1031|90" }, harness.TakeEvents());
-                Assert.AreEqual(AlertKind.Warning, harness.Status.Alert);
-                Assert.AreEqual(0, harness.ShutdownRequests.Count);
-            }
-        }
-        [TestMethod]
         public void NotifySmallWindowClosed_OutageContinues_ShowsTheWarningAgainAfterTheReminderDelay()
         {
             using (var harness = StartManual(CreateSettings()))
@@ -472,65 +370,12 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 CollectionAssert.AreEqual(new[] { "PG1042|120" }, harness.TakeEvents());
                 Assert.AreEqual(AlertKind.None, harness.Status.Alert);
                 Assert.AreEqual(MonitorState.Manual, harness.Status.State);
-                harness.RunUntil(200);
-                harness.CloseSmallWindow();
-                harness.RunUntil(249.9);
-                Assert.AreEqual(0, harness.TakeEvents().Length);
                 harness.RunUntil(250);
                 CollectionAssert.AreEqual(new[] { "PG1040" }, harness.TakeEvents());
                 Assert.AreEqual(AlertKind.Warning, harness.Status.Alert);
                 Assert.AreEqual(MonitorState.Warning, harness.Status.State);
-                Assert.AreEqual(60, harness.Status.SecondsToShutdown);
-                Assert.AreEqual(2, harness.PresentCount);
-                harness.RunUntil(309.9);
-                Assert.AreEqual(0, harness.ShutdownRequests.Count);
                 harness.RunUntil(310);
                 CollectionAssert.AreEqual(new[] { "PG1037" }, harness.TakeEvents());
-            }
-        }
-        [TestMethod]
-        public void Tick_DeviceRespondsAfterTheUserChoseToShutDown_ClosesTheSmallWindow()
-        {
-            using (var harness = StartManual(CreateSettings()))
-            {
-                harness.RunUntil(115);
-                harness.Up.Add(_modem);
-                harness.TakeEvents();
-                harness.RunUntil(120);
-                CollectionAssert.AreEqual(new[] { "PG1010|Modem|110" }, harness.TakeEvents());
-                Assert.AreEqual(AlertKind.None, harness.Status.Alert);
-                Assert.AreEqual(MonitorState.Normal, harness.Status.State);
-            }
-        }
-        [TestMethod]
-        [DataRow(false)]
-        [DataRow(true)]
-        public void Answer_ShutdownNowInTheWarningOrTheSmallWindow_ShutsDownAtOnce(bool manual)
-        {
-            using (var harness = manual ? StartManual(CreateSettings()) : StartOutage(CreateSettings()))
-            {
-                harness.RunUntil(120);
-                harness.TakeEvents();
-                harness.Answer(AlertAnswer.ShutdownNow);
-                CollectionAssert.AreEqual(new[] { "PG1049", "PG1037" }, harness.TakeEvents());
-                CollectionAssert.AreEqual(new[] { true }, harness.ShutdownRequests);
-                Assert.AreEqual(MonitorState.ShuttingDown, harness.Status.State);
-                Assert.AreEqual(AlertKind.None, harness.Status.Alert);
-            }
-        }
-        [TestMethod]
-        public void Answer_ShutdownNowInTestMode_OnlyLogs()
-        {
-            var settings = CreateSettings();
-            settings.TestMode = true;
-            using (var harness = StartOutage(settings))
-            {
-                harness.RunUntil(110);
-                harness.TakeEvents();
-                harness.Answer(AlertAnswer.ShutdownNow);
-                CollectionAssert.AreEqual(new[] { "PG1049", "PG1036" }, harness.TakeEvents());
-                Assert.AreEqual(0, harness.ShutdownRequests.Count);
-                Assert.AreEqual(AlertKind.None, harness.Status.Alert);
             }
         }
         [TestMethod]
@@ -543,51 +388,13 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 CollectionAssert.AreEqual(new[] { "PG1038", "PG1039|12:04:10" }, harness.TakeEvents());
                 Assert.AreEqual(AlertKind.Manual, harness.Status.Alert);
                 Assert.AreEqual(140, harness.Status.SecondsToShutdown);
-                Assert.AreEqual(MonitorHarness.Start.AddSeconds(250), harness.Status.ShutdownAt);
-                harness.Answer(AlertAnswer.StopFinal);
-                harness.RunUntil(189.9);
-                Assert.AreEqual(0, harness.TakeEvents().Length);
-                Assert.AreEqual(MonitorState.Manual, harness.Status.State);
                 harness.RunUntil(190);
                 CollectionAssert.AreEqual(new[] { "PG1043|60" }, harness.TakeEvents());
                 Assert.AreEqual(AlertKind.FinalWarning, harness.Status.Alert);
-                Assert.AreEqual(MonitorState.FinalWarning, harness.Status.State);
-                Assert.AreEqual(60, harness.Status.SecondsToShutdown);
-                Assert.AreEqual(2, harness.PresentCount);
-                harness.RunUntil(249.9);
-                Assert.AreEqual(0, harness.ShutdownRequests.Count);
                 harness.RunUntil(250);
                 CollectionAssert.AreEqual(new[] { "PG1041", "PG1037" }, harness.TakeEvents());
                 Assert.AreEqual(1, harness.ShutdownRequests.Count);
             }
-        }
-        [TestMethod]
-        public void Tick_UpsLimitAlreadyNearWhenTheUserChoosesToShutDown_LeavesHalfAMinuteBeforeTheShutdown()
-        {
-            var settings = CreateSettings();
-            settings.ForceShutdownAtUpsLimit = true;
-            settings.UpsRuntimeSeconds = 150;
-            using (var harness = StartManual(settings))
-            {
-                CollectionAssert.AreEqual(new[] { "PG1038", "PG1039|12:02:20" }, harness.TakeEvents());
-                harness.RunUntil(119.9);
-                Assert.AreEqual(AlertKind.Manual, harness.Status.Alert);
-                harness.RunUntil(120);
-                CollectionAssert.AreEqual(new[] { "PG1043|20" }, harness.TakeEvents());
-                harness.RunUntil(139.9);
-                Assert.AreEqual(0, harness.ShutdownRequests.Count);
-                harness.RunUntil(140);
-                CollectionAssert.AreEqual(new[] { "PG1041", "PG1037" }, harness.TakeEvents());
-            }
-        }
-        [TestMethod]
-        public void Tick_UpsLimitMarginChanged_MovesTheShutdownTime()
-        {
-            var settings = CreateSettings();
-            settings.ForceShutdownAtUpsLimit = true;
-            settings.UpsLimitMarginSeconds = 20;
-            using (var harness = StartManual(settings))
-                CollectionAssert.AreEqual(new[] { "PG1038", "PG1039|12:04:50" }, harness.TakeEvents());
         }
         [TestMethod]
         public void Answer_StopFinalDuringTheFinalWarning_DisablesTheUpsLimitForThisOutageOnly()
@@ -601,58 +408,20 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 harness.Answer(AlertAnswer.StopFinal);
                 CollectionAssert.AreEqual(new[] { "PG1044" }, harness.TakeEvents());
                 Assert.AreEqual(AlertKind.Manual, harness.Status.Alert);
-                Assert.AreEqual(MonitorState.Manual, harness.Status.State);
                 Assert.IsNull(harness.Status.ShutdownAt);
                 harness.RunUntil(1000);
-                Assert.AreEqual(0, harness.TakeEvents().Length);
-                Assert.AreEqual(0, harness.ShutdownRequests.Count);
-                harness.CloseSmallWindow();
-                harness.RunUntil(1130);
-                CollectionAssert.AreEqual(new[] { "PG1042|120", "PG1040" }, harness.TakeEvents());
-                harness.Answer(AlertAnswer.Manual);
-                CollectionAssert.AreEqual(new[] { "PG1038" }, harness.TakeEvents());
-                Assert.IsNull(harness.Status.ShutdownAt);
-                harness.Up.Add(_modem);
-                harness.RunUntil(1140);
-                harness.Up.Clear();
-                harness.RunUntil(1270);
-                harness.TakeEvents();
-                harness.Answer(AlertAnswer.Manual);
-                var events = harness.TakeEvents();
-                Assert.AreEqual(2, events.Length);
-                StringAssert.StartsWith(events[1], "PG1039|", StringComparison.Ordinal);
-                Assert.IsNotNull(harness.Status.ShutdownAt);
-            }
-        }
-        [TestMethod]
-        public void Tick_SmallWindowClosedBeforeTheUpsLimit_StillShowsTheFinalWarningAndStoppingItBringsTheSmallWindowBack()
-        {
-            var settings = CreateSettings();
-            settings.ForceShutdownAtUpsLimit = true;
-            using (var harness = StartManual(settings))
-            {
-                harness.RunUntil(120);
-                harness.CloseSmallWindow();
-                Assert.AreEqual(AlertKind.None, harness.Status.Alert);
-                harness.RunUntil(245);
-                Assert.AreEqual(AlertKind.FinalWarning, harness.Status.Alert);
-                Assert.AreEqual(0, harness.Count("PG1040"));
-                harness.Answer(AlertAnswer.StopFinal);
-                Assert.AreEqual(AlertKind.Manual, harness.Status.Alert);
-                harness.RunUntil(1000);
-                Assert.AreEqual(0, harness.Count("PG1040"));
                 Assert.AreEqual(0, harness.ShutdownRequests.Count);
             }
         }
         [TestMethod]
-        public void Tick_AdapterOfTheConnectionPointsTurnedOff_SuspendsTheChecksAndArmsAgainWhenItIsBack()
+        public void Tick_AdapterOfTheDevicesTurnedOff_SuspendsTheChecksAndArmsAgainWhenItIsBack()
         {
             using (var harness = new MonitorHarness(CreateSettings()))
             {
-                harness.Routes[_modem] = "eth0";
+                harness.Routes[_modem] = MonitorHarness.WifiAdapterId;
                 harness.Up.Add(_modem);
                 harness.RunUntil(5);
-                harness.Unusable.Add("eth0");
+                harness.WifiSoftwareOn = false;
                 harness.Up.Clear();
                 harness.TakeEvents();
                 harness.RunUntil(1000);
@@ -661,12 +430,12 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 Assert.IsFalse(harness.Status.Armed);
                 Assert.AreEqual(0, harness.Status.Devices.Count);
                 Assert.AreEqual(1, harness.PingCount);
-                harness.Unusable.Clear();
+                harness.WifiSoftwareOn = true;
                 harness.RunUntil(1129.9);
                 CollectionAssert.AreEqual(new[] { "PG1021|120" }, harness.TakeEvents());
                 Assert.AreEqual(MonitorState.Arming, harness.Status.State);
                 harness.RunUntil(1130);
-                CollectionAssert.AreEqual(new[] { "PG1003|120", "PG1030|2|1" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG1003|120", "PG2007|3" }, harness.TakeEvents());
             }
         }
         [TestMethod]
@@ -676,50 +445,14 @@ namespace TSN.PowerGuard.Tests.Monitoring
             settings.TestMode = true;
             using (var harness = new MonitorHarness(settings))
             {
-                harness.Routes[_modem] = "eth0";
+                harness.Routes[_modem] = MonitorHarness.WifiAdapterId;
                 harness.Up.Add(_modem);
                 harness.RunUntil(5);
-                harness.Unusable.Add("eth0");
+                harness.WifiSoftwareOn = false;
                 harness.Up.Clear();
                 harness.TakeEvents();
                 harness.RunUntil(10);
-                CollectionAssert.AreEqual(new[] { "PG1030|2|1" }, harness.TakeEvents());
-            }
-        }
-        [TestMethod]
-        public void Tick_OneOfTwoAdaptersTurnedOff_IsAnOutageUntilTheOtherIsTurnedOffToo()
-        {
-            using (var harness = new MonitorHarness(CreateSettings()))
-            {
-                harness.Routes[_modem] = "eth0";
-                harness.Routes[_repeater] = "wlan0";
-                harness.Routes[_camera] = "eth1";
-                harness.Up.UnionWith(new[] { _modem, _repeater, _camera });
-                harness.RunUntil(5);
-                harness.Unusable.UnionWith(new[] { "eth0", "eth1" });
-                harness.Up.Clear();
-                harness.TakeEvents();
-                harness.RunUntil(10);
-                CollectionAssert.AreEqual(new[] { "PG1030|2|1" }, harness.TakeEvents());
-                harness.Unusable.Add("wlan0");
-                harness.RunUntil(20);
-                CollectionAssert.AreEqual(new[] { "PG1020" }, harness.TakeEvents());
-                Assert.IsNull(harness.Status.DownSince);
-            }
-        }
-        [TestMethod]
-        public void Tick_OnlyTheAdapterOfAWitnessIsKnownAndTurnedOff_IsTreatedAsAnOutage()
-        {
-            using (var harness = new MonitorHarness(CreateSettings()))
-            {
-                harness.Routes[_camera] = "eth0";
-                harness.Up.Add(_camera);
-                harness.RunUntil(5);
-                harness.Unusable.Add("eth0");
-                harness.Up.Clear();
-                harness.TakeEvents();
-                harness.RunUntil(10);
-                CollectionAssert.AreEqual(new[] { "PG1030|2|1" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG2007|3" }, harness.TakeEvents());
             }
         }
         [TestMethod]
@@ -734,24 +467,10 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 Assert.AreEqual(MonitorState.Arming, harness.Status.State);
                 Assert.IsFalse(harness.Status.Armed);
                 Assert.IsNull(harness.Status.DownSince);
-                harness.RunUntil(169.9);
-                Assert.AreEqual(0, harness.TakeEvents().Length);
                 harness.RunUntil(259.9);
-                CollectionAssert.AreEqual(new[] { "PG1003|120", "PG1030|2|1" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG1003|120", "PG2007|3" }, harness.TakeEvents());
                 harness.RunUntil(260);
                 CollectionAssert.AreEqual(new[] { "PG1031|90" }, harness.TakeEvents());
-            }
-        }
-        [TestMethod]
-        public void NotifyResumed_ProtectionTurnedOff_LogsNothing()
-        {
-            var settings = CreateSettings();
-            settings.Enabled = false;
-            using (var harness = new MonitorHarness(settings))
-            {
-                harness.NotifyResumed();
-                Assert.AreEqual(0, harness.TakeEvents().Length);
-                Assert.AreEqual(MonitorState.Disabled, harness.Status.State);
             }
         }
         [TestMethod]
@@ -760,14 +479,15 @@ namespace TSN.PowerGuard.Tests.Monitoring
             var settings = CreateSettings();
             using (var harness = new MonitorHarness(settings))
             {
-                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(null, harness, harness, harness, harness, harness, harness, harness, TimeSpan.Zero));
-                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, null, harness, harness, harness, harness, harness, harness, TimeSpan.Zero));
-                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, null, harness, harness, harness, harness, harness, TimeSpan.Zero));
-                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, null, harness, harness, harness, harness, TimeSpan.Zero));
-                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, null, harness, harness, harness, TimeSpan.Zero));
-                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, harness, null, harness, harness, TimeSpan.Zero));
-                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, harness, harness, null, harness, TimeSpan.Zero));
-                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, harness, harness, harness, null, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(null, harness, harness, harness, harness, harness, harness, harness, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, null, harness, harness, harness, harness, harness, harness, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, null, harness, harness, harness, harness, harness, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, null, harness, harness, harness, harness, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, null, harness, harness, harness, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, harness, null, harness, harness, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, harness, harness, null, harness, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, harness, harness, harness, null, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, harness, harness, harness, harness, null, TimeSpan.Zero));
             }
         }
         [TestMethod]

@@ -18,6 +18,8 @@ namespace TSN.PowerGuard.Net
         /// <inheritdoc/>
         public DateTime Now => DateTime.Now;
         /// <inheritdoc/>
+        public DateTime UtcNow => DateTime.UtcNow;
+        /// <inheritdoc/>
         public TimeSpan Elapsed => _stopwatch.Elapsed;
     }
 }

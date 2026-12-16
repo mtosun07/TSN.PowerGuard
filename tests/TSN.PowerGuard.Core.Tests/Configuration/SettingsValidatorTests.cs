@@ -1,5 +1,4 @@
-﻿using System;
-using System.Linq;
+﻿using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TSN.PowerGuard.Configuration;
 using TSN.PowerGuard.Localization;
@@ -9,130 +8,112 @@ namespace TSN.PowerGuard.Tests.Configuration
     [TestClass]
     public sealed class SettingsValidatorTests
     {
-        private static Uplink Cable(string name, string address, bool enabled = true) => new Uplink(name, address, ConnectionKind.Ethernet, null, enabled);
-        private static Uplink Wifi(string name, string address, string profile = "profile") => new Uplink(name, address, ConnectionKind.Wifi, profile, true);
-        private static PowerGuardSettings TwoCables() => new PowerGuardSettings { Uplinks = new[] { Cable("Modem", "192.168.0.1"), Cable("Switch", "192.168.0.2") } };
+        private static PowerDevice PingDevice(string id, string name, string address, bool enabled = true, string parentId = null) => new PowerDevice(id, name, enabled, true, address, parentId, false, null, null, false, null);
+        private static PowerDevice WifiDevice(string id, string name, string ssid, string bssid = null, bool enabled = true) => new PowerDevice(id, name, enabled, false, null, null, true, ssid, bssid, false, null);
+        private static PowerGuardSettings TwoIndependentDevices() => new PowerGuardSettings { Devices = new[] { PingDevice("d1", "Modem", "192.168.0.1"), PingDevice("d2", "Repeater", "192.168.0.2") } };
         private static string Describe(LocalizedText text) => text.Key + "(" + string.Join(",", text.Arguments) + ")";
 
         [TestMethod]
-        public void Validate_TwoValidConnectionPointsWithDefaultTimings_HasNoErrorsAndNoNotes()
+        public void Validate_TwoIndependentValidDevices_HasNoErrorsAndNoNotes()
         {
-            var result = SettingsValidator.Validate(TwoCables());
+            var result = SettingsValidator.Validate(TwoIndependentDevices());
             Assert.IsTrue(result.IsValid);
             Assert.AreEqual(0, result.Notes.Count);
         }
         [TestMethod]
-        [DataRow("")]
-        [DataRow("  ")]
-        [DataRow("modem.local")]
-        [DataRow("192.168.0.256")]
-        [DataRow("192.168.0.1/24")]
-        public void Validate_ConnectionPointAddressNotAnIpAddress_ReportsItsRowAndName(string address)
+        public void Validate_DeviceWithoutDetectionMethodOrInvalidFields_ReportsAllErrors()
         {
-            var result = SettingsValidator.Validate(new PowerGuardSettings { Uplinks = new[] { Cable("Modem", "192.168.0.1"), Cable("Repeater", address, false) } });
-            Assert.IsFalse(result.IsValid);
-            Assert.AreEqual("validation.uplinkAddress(2,Repeater)", Describe(result.Errors.Single()));
+            var settings = new PowerGuardSettings
+            {
+                Devices = new[]
+                {
+                    new PowerDevice("d1", "NoMethod", true, false, null, null, false, null, null, false, null),
+                    PingDevice("d2", "BadIp", "modem.local"),
+                    WifiDevice("d3", "BadWifi", "", "invalid-mac"),
+                    new PowerDevice("d4", "BadCable", true, false, null, "missing", false, null, null, true, "")
+                }
+            };
+            var keys = SettingsValidator.Validate(settings).Errors.Select(x => x.Key).ToArray();
+            CollectionAssert.Contains(keys, "validation.deviceNoMethod");
+            CollectionAssert.Contains(keys, "validation.deviceAddress");
+            CollectionAssert.Contains(keys, "validation.deviceWifiSsid");
+            CollectionAssert.Contains(keys, "validation.deviceWifiBssid");
+            CollectionAssert.Contains(keys, "validation.deviceCableAdapter");
+            CollectionAssert.Contains(keys, "validation.deviceParent");
+            var noDeviceKeys = SettingsValidator.Validate(new PowerGuardSettings { Devices = new[] { PingDevice("d1", "Off", "192.168.0.1", false) } }).Errors.Select(x => x.Key).ToArray();
+            CollectionAssert.Contains(noDeviceKeys, "validation.noDevice");
         }
         [TestMethod]
-        public void Validate_WitnessAddressNotAnIpAddress_ReportsItsRowAndName()
+        public void Validate_ParentCycleOrDuplicateIp_IsRejected()
         {
-            var settings = TwoCables();
-            settings.Witnesses = new[] { new Witness("Camera", "192.168.0.9", true), new Witness("Plug", "plug", false) };
-            Assert.AreEqual("validation.witnessAddress(2,Plug)", Describe(SettingsValidator.Validate(settings).Errors.Single()));
+            var settings = new PowerGuardSettings
+            {
+                Devices = new[]
+                {
+                    PingDevice("d1", "A", "fe80::1", true, "d2"),
+                    PingDevice("d2", "B", "FE80:0:0:0:0:0:0:1", true, "d1")
+                }
+            };
+            var keys = SettingsValidator.Validate(settings).Errors.Select(x => x.Key).ToArray();
+            CollectionAssert.Contains(keys, "validation.duplicateAddress");
+            CollectionAssert.Contains(keys, "validation.deviceParent");
         }
         [TestMethod]
-        public void Validate_SameAddressOnAConnectionPointAndAWitness_ReportsTheDuplicate()
+        public void Validate_PowerWatcherDisabledWithEmptyDeviceList_IsAllowed()
         {
-            var settings = TwoCables();
-            settings.Witnesses = new[] { new Witness("Camera", "192.168.0.2", false) };
-            Assert.AreEqual("validation.duplicateAddress(192.168.0.2)", Describe(SettingsValidator.Validate(settings).Errors.Single()));
-        }
-        [TestMethod] public void Validate_SameAddressSpelledDifferently_IsStillADuplicate() => Assert.AreEqual("validation.duplicateAddress(FE80:0:0:0:0:0:0:1)", Describe(SettingsValidator.Validate(new PowerGuardSettings { Uplinks = new[] { Cable("a", "fe80::1"), Cable("b", "FE80:0:0:0:0:0:0:1") } }).Errors.Single()));
-        [TestMethod]
-        public void Validate_WifiConnectionWithoutAProfile_ReportsItsRowAndName()
-        {
-            var result = SettingsValidator.Validate(new PowerGuardSettings { Uplinks = new[] { Cable("Modem", "192.168.0.1"), Wifi("Repeater", "192.168.0.2", "") } });
-            Assert.AreEqual("validation.uplinkProfile(2,Repeater)", Describe(result.Errors.Single()));
-        }
-        [TestMethod]
-        public void Validate_NoConnectionPointTurnedOn_ReportsIt()
-        {
-            Assert.AreEqual("validation.noUplink()", Describe(SettingsValidator.Validate(new PowerGuardSettings()).Errors.Single()));
-            Assert.AreEqual("validation.noUplink()", Describe(SettingsValidator.Validate(new PowerGuardSettings { Uplinks = new[] { Cable("Modem", "192.168.0.1", false) }, Witnesses = new[] { new Witness("Camera", "192.168.0.9", true) } }).Errors.Single()));
-        }
-        [TestMethod]
-        [DataRow(true, 300, 300, true)]
-        [DataRow(true, 301, 300, true)]
-        [DataRow(true, 299, 300, false)]
-        [DataRow(false, 300, 300, false)]
-        public void Validate_UpsLimitMarginNotShorterThanTheRuntime_IsAnErrorOnlyWhenTheLimitIsUsed(bool forceAtLimit, int margin, int runtime, bool expectError)
-        {
-            var settings = TwoCables();
-            settings.ForceShutdownAtUpsLimit = forceAtLimit;
-            settings.UpsLimitMarginSeconds = margin;
-            settings.UpsRuntimeSeconds = runtime;
+            var settings = new PowerGuardSettings { PowerWatcherEnabled = false };
             var result = SettingsValidator.Validate(settings);
-            Assert.AreEqual(expectError, result.Errors.Any(x => x.Key == "validation.upsLimitMargin"));
-            if (expectError)
-                Assert.AreEqual("validation.upsLimitMargin(" + margin + "," + runtime + ")", Describe(result.Errors.Single()));
-        }
-        [TestMethod]
-        public void Validate_SeveralProblems_ReportsAllOfThemAndNoNotes()
-        {
-            var result = SettingsValidator.Validate(new PowerGuardSettings { UpsRuntimeSeconds = 30, Uplinks = new[] { Cable("a", "x", false), Wifi("b", "192.168.0.2", null) } });
-            CollectionAssert.AreEqual(new[] { "validation.uplinkAddress", "validation.uplinkProfile" }, result.Errors.Select(x => x.Key).ToArray());
+            Assert.IsTrue(result.IsValid);
             Assert.AreEqual(0, result.Notes.Count);
         }
         [TestMethod]
-        public void Validate_SingleConnectionPointTurnedOn_AddsTheSingleUplinkNote()
+        public void Validate_DependentDeviceWithOneModem_StillProducesSingleDeviceNotice()
         {
-            var result = SettingsValidator.Validate(new PowerGuardSettings { Uplinks = new[] { Cable("Modem", "192.168.0.1"), Cable("Spare", "192.168.0.2", false) } });
+            var settings = new PowerGuardSettings
+            {
+                Devices = new[]
+                {
+                    PingDevice("d1", "Modem", "192.168.0.1"),
+                    PingDevice("d2", "Camera", "192.168.0.50", true, "d1")
+                }
+            };
+            var result = SettingsValidator.Validate(settings);
             Assert.IsTrue(result.IsValid);
-            Assert.AreEqual("notice.singleUplink()", Describe(result.Notes.Single()));
+            Assert.AreEqual("notice.singleDevice()", Describe(result.Notes.Single()));
         }
         [TestMethod]
-        [DataRow(41, false)]
-        [DataRow(40, true)]
-        [DataRow(39, true)]
-        public void Validate_SwitchOverNotShorterThanTheOutageThreshold_AddsTheFailoverNote(int outageSeconds, bool expectNote)
+        public void Validate_OutageShorterThanFullCheckAndExceedingUpsRuntime_DoesNotBlockSaveAndProducesNotes()
         {
-            var settings = new PowerGuardSettings { OutageSeconds = outageSeconds, FailoverSeconds = 15, ConnectTimeoutSeconds = 20, Uplinks = new[] { Wifi("Modem", "192.168.0.1"), Cable("Switch", "192.168.0.2") } };
-            var notes = SettingsValidator.Validate(settings).Notes.Select(Describe).ToArray();
-            CollectionAssert.AreEqual(expectNote ? new[] { "save.failoverWarning(40," + outageSeconds + ")" } : Array.Empty<string>(), notes);
+            var settings = new PowerGuardSettings
+            {
+                OutageSeconds = 10,
+                WarningSeconds = 60,
+                UpsRuntimeSeconds = 100,
+                WakeClosedAdapters = true,
+                Devices = new[] { WifiDevice("d1", "Modem", "Home"), WifiDevice("d2", "Rep", "Rep") }
+            };
+            var fullCheck = SettingsValidator.GetFullCheckSeconds(settings);
+            Assert.AreEqual(22, fullCheck);
+            var result = SettingsValidator.Validate(settings);
+            Assert.IsTrue(result.IsValid);
+            CollectionAssert.AreEqual(new[] { "save.fullCheckNotice(22,10)", "save.upsWarning(142,100)" }, result.Notes.Select(Describe).ToArray());
         }
         [TestMethod]
-        public void Validate_SwitchOverTime_CountsOnlyWifiConnectionPointsThatAreTurnedOn()
+        public void Validate_InvalidProbeAddressesOrNetworkTargets_AreRejected()
         {
-            var settings = new PowerGuardSettings { OutageSeconds = 60, FailoverSeconds = 15, ConnectTimeoutSeconds = 20, Uplinks = new[] { Wifi("a", "192.168.0.1"), Wifi("b", "192.168.0.2"), new Uplink("c", "192.168.0.3", ConnectionKind.Wifi, "p", false), Cable("d", "192.168.0.4") } };
-            Assert.AreEqual(60, SettingsValidator.GetDetectionSeconds(settings));
-            settings.OutageSeconds = 59;
-            Assert.AreEqual(60, SettingsValidator.GetDetectionSeconds(settings));
-            settings.Uplinks = new[] { Cable("d", "192.168.0.4") };
-            Assert.AreEqual(59, SettingsValidator.GetDetectionSeconds(settings));
+            var settings = TwoIndependentDevices();
+            settings.Networks = new[] { new MonitoredNetwork("n1", "W", NetworkTargetKind.Wifi, "", "", true), new MonitoredNetwork("n2", "E", NetworkTargetKind.Ethernet, "", "", true) };
+            settings.InternetProbeAddresses = new[] { "not-an-ip" };
+            var keys = SettingsValidator.Validate(settings).Errors.Select(x => x.Key).ToArray();
+            CollectionAssert.Contains(keys, "validation.networkProfile");
+            CollectionAssert.Contains(keys, "validation.networkAdapter");
+            CollectionAssert.Contains(keys, "validation.probeAddress");
         }
         [TestMethod]
-        [DataRow(210, false)]
-        [DataRow(209, true)]
-        public void Validate_TimingsLongerThanTheUpsRuntime_AddsTheUpsNote(int upsRuntimeSeconds, bool expectNote)
-        {
-            var settings = TwoCables();
-            settings.UpsRuntimeSeconds = upsRuntimeSeconds;
-            var notes = SettingsValidator.Validate(settings).Notes.Select(Describe).ToArray();
-            CollectionAssert.AreEqual(expectNote ? new[] { "save.upsWarning(210," + upsRuntimeSeconds + ")" } : Array.Empty<string>(), notes);
-        }
-        [TestMethod]
-        public void Validate_SwitchOverLongerThanTheThreshold_UsesItForTheUpsCheck()
-        {
-            var settings = new PowerGuardSettings { OutageSeconds = 30, WarningSeconds = 60, FailoverSeconds = 15, ConnectTimeoutSeconds = 100, UpsRuntimeSeconds = 239, Uplinks = new[] { Wifi("a", "192.168.0.1"), Cable("b", "192.168.0.2") } };
-            CollectionAssert.AreEqual(new[] { "save.failoverWarning(120,30)", "save.upsWarning(240,239)" }, SettingsValidator.Validate(settings).Notes.Select(Describe).ToArray());
-        }
-        [TestMethod]
-        [DataRow("192.168.0.1", true)]
-        [DataRow("::1", true)]
-        [DataRow("", false)]
-        [DataRow(null, false)]
-        [DataRow("router", false)]
-        public void IsValidAddress_Text_IsTrueOnlyForAnIpAddress(string address, bool expected) => Assert.AreEqual(expected, SettingsValidator.IsValidAddress(address));
-        [TestMethod] public void Validate_Null_ThrowsArgumentNullException() => Assert.ThrowsException<ArgumentNullException>(() => SettingsValidator.Validate(null));
+        [DataRow("aa:bb:cc:dd:ee:ff", "AA:BB:CC:DD:EE:FF")]
+        [DataRow("aa-bb-cc-dd-ee-ff", "AA:BB:CC:DD:EE:FF")]
+        [DataRow("invalid", null)]
+        [DataRow("AA:BB:CC:DD:EE", null)]
+        public void NormalizeBssid_Input_NormalizesOrRejects(string input, string expected) => Assert.AreEqual(expected, SettingsValidator.NormalizeBssid(input));
     }
 }

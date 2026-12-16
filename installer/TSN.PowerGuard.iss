@@ -62,8 +62,8 @@ Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
 [CustomMessages]
 en.NetFrameworkMissing={#AppName} requires .NET Framework 4.8, which is not installed on this computer.%n%nOpen the download page now?
 tr.NetFrameworkMissing={#AppName} için .NET Framework 4.8 gerekir; bu bilgisayarda kurulu değil.%n%nİndirme sayfası şimdi açılsın mı?
-en.ServiceDescription=Watches the configured network devices and shuts the computer down safely during a power outage, before the UPS battery runs out.
-tr.ServiceDescription=Tanımlı ağ cihazlarını izler ve elektrik kesintisinde UPS aküsü bitmeden bilgisayarı güvenli şekilde kapatır.
+en.ServiceDescription=Watches mains-powered devices for power outages (shutting the computer down before the UPS battery runs out) and optionally monitors internet access across priority networks.
+tr.ServiceDescription=Elektrik kesintisi için tanımlı cihazları izleyerek UPS aküsü bitmeden bilgisayarı güvenli kapatır ve isteğe bağlı olarak internet erişimini ağ listesinde izler.
 en.ServiceFailed=The {#AppName} service could not be registered or started (code %1). The computer is not protected until the service runs.
 tr.ServiceFailed={#AppName} hizmeti kaydedilemedi veya başlatılamadı (kod %1). Hizmet çalışana kadar bilgisayar korunmaz.
 en.RemoveData=Remove the settings and the event log as well?%n%nChoose No to keep them for a later installation.
@@ -99,6 +99,19 @@ const
   NetFramework48Release = 528040;
   NetFrameworkPage = 'https://dotnet.microsoft.com/download/dotnet-framework/net48';
   ServiceAlreadyRunning = 1056;
+
+function HasCmdParam(const Name: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), Name) = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+end;
 
 function RunHidden(const FileName, Parameters: String): Integer;
 var
@@ -178,6 +191,7 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
+  LaunchParams: String;
 begin
   if CurStep <> ssPostInstall then
     Exit;
@@ -185,7 +199,11 @@ begin
   ResultCode := RegisterService;
   if ResultCode <> 0 then
     SuppressibleMsgBox(FmtMessage(CustomMessage('ServiceFailed'), [IntToStr(ResultCode)]), mbError, MB_OK, IDOK);
-  ExecAsOriginalUser(ExpandConstant('{app}\{#AppExe}'), '--tray', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
+  if HasCmdParam('/REOPEN') then
+    LaunchParams := ''
+  else
+    LaunchParams := '--tray';
+  ExecAsOriginalUser(ExpandConstant('{app}\{#AppExe}'), LaunchParams, '', SW_SHOWNORMAL, ewNoWait, ResultCode);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

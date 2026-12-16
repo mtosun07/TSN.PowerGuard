@@ -14,7 +14,7 @@
         public const string ArmedByDelay = "PG1003";
         /// <summary>No connection point is configured.</summary>
         public const string NotConfigured = "PG1004";
-        /// <summary>Only one connection point is configured.</summary>
+        /// <summary>Only one independent connection point or device is configured.</summary>
         public const string SingleUplink = "PG1005";
         /// <summary>Devices respond again after an outage. Values: the device names, the length of the outage in seconds.</summary>
         public const string OutageEnded = "PG1010";
@@ -82,5 +82,37 @@
         public const string ShutdownFailed = "PG1048";
         /// <summary>The user asked for the computer to be shut down now.</summary>
         public const string ShutdownRequested = "PG1049";
+        /// <summary>Mains power was confirmed via a Wi-Fi broadcast while network probing was unavailable. Value: the device names.</summary>
+        public const string WifiSignalConfirmed = "PG2001";
+        /// <summary>Wi-Fi scan access was denied by Windows location permissions.</summary>
+        public const string WifiLocationDenied = "PG2002";
+        /// <summary>No power signal was found; temporarily turning on closed connection(s).</summary>
+        public const string WakingAdapters = "PG2003";
+        /// <summary>Temporarily opened connection(s) returned to their previous off state.</summary>
+        public const string AdaptersRestored = "PG2004";
+        /// <summary>Keeping temporarily opened connection(s) open while the outage suspicion continues.</summary>
+        public const string AdaptersKeptOpenForOutage = "PG2005";
+        /// <summary>Connection(s) left open from a previous run were returned to their off state.</summary>
+        public const string AdaptersRestoredOnStartup = "PG2006";
+        /// <summary>No watched device is responding. Value: the number of watched devices.</summary>
+        public const string AllDevicesDown = "PG2007";
+        /// <summary>Internet connectivity was lost.</summary>
+        public const string InternetConnectionLost = "PG2101";
+        /// <summary>Internet connectivity returned. Value: the active network name.</summary>
+        public const string InternetConnectionRestored = "PG2102";
+        /// <summary>Trying to switch to a network from the priority list. Value: the network name.</summary>
+        public const string InternetSwitchingNetwork = "PG2103";
+        /// <summary>Switched to a network that has internet access. Value: the network name.</summary>
+        public const string InternetSwitchedNetwork = "PG2104";
+        /// <summary>Connected to a network, but internet connectivity is unavailable there. Value: the network name.</summary>
+        public const string InternetNetworkNoAccess = "PG2105";
+        /// <summary>None of the tried networks had internet access; staying on the best available one and backing off. Values: the network name, backoff minutes.</summary>
+        public const string InternetAllFailedBackoff = "PG2106";
+        /// <summary>The internet watcher was paused by the user.</summary>
+        public const string InternetPaused = "PG2107";
+        /// <summary>Temporary wired network priority override was restored.</summary>
+        public const string InternetMetricRestored = "PG2108";
+        /// <summary>Settings from version 1.0 were backed up and migrated to version 2.0.</summary>
+        public const string SettingsMigrated = "PG2201";
     }
 }

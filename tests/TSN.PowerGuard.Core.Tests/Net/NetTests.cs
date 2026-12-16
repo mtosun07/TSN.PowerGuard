@@ -46,6 +46,13 @@ namespace TSN.PowerGuard.Tests.Net
         [DataRow("{00000000-0000-0000-0000-000000000001}")]
         public void IsUsable_AdapterThatDoesNotExist_ReturnsFalse(string adapterId) => Assert.IsFalse(new NetworkAdapters().IsUsable(adapterId));
         [TestMethod]
+        public void GetPhysicalAdapters_MachineInterfaces_ReturnsValidIdentifiersWithoutLoopback()
+        {
+            var adapters = new NetworkAdapters().GetPhysicalAdapters();
+            Assert.IsTrue(adapters.All(x => !string.IsNullOrEmpty(x.AdapterId) && Guid.TryParse(x.AdapterId, out _)));
+            Assert.AreEqual(adapters.Count, adapters.Select(x => x.AdapterId).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        }
+        [TestMethod]
         public void GetProfiles_SavedProfiles_AreNamedAndDistinct()
         {
             var profiles = WlanClient.GetProfiles();
@@ -53,26 +60,23 @@ namespace TSN.PowerGuard.Tests.Net
             Assert.AreEqual(profiles.Count, profiles.Distinct(StringComparer.OrdinalIgnoreCase).Count());
         }
         [TestMethod]
-        public void IsProfileInRange_ProfileThatDoesNotExist_ReturnsFalse()
+        public void GetVisibleNetworks_WhenRadioOn_ReturnsEntriesWithValidBssidAndTimestamps()
         {
             var client = new WlanClient();
-            Assert.IsFalse(client.IsProfileInRange(null));
-            Assert.IsFalse(client.IsProfileInRange(string.Empty));
-            Assert.IsFalse(client.IsProfileInRange(Guid.NewGuid().ToString()));
-            Assert.IsFalse(client.Connect(null));
-            Assert.IsFalse(client.Connect(string.Empty));
+            var adapters = client.GetAdapters();
+            if (!adapters.Any(x => x.IsRadioOn))
+                Assert.Inconclusive("No Wi-Fi adapter with radio on.");
+            var result = client.GetVisibleNetworks();
+            if (result.AccessDenied)
+                Assert.Inconclusive("Windows denied Wi-Fi BSS list access.");
+            Assert.IsTrue(result.Entries.All(x => !string.IsNullOrEmpty(x.Ssid) && !string.IsNullOrEmpty(x.Bssid)));
         }
         [TestMethod]
-        public void CurrentProfile_WhenConnected_IsASavedProfileThatIsInRange()
+        public void Connect_EmptyProfile_ReturnsFalse()
         {
             var client = new WlanClient();
-            var current = client.CurrentProfile;
-            if (current == null)
-                Assert.Inconclusive("The computer is not connected over Wi-Fi.");
-            Assert.IsTrue(client.IsAvailable);
-            CollectionAssert.Contains(WlanClient.GetProfiles().ToArray(), current);
-            Assert.IsTrue(client.IsProfileInRange(current));
-            Assert.IsTrue(client.IsProfileInRange(current.ToUpperInvariant()));
+            Assert.IsFalse(client.Connect(null));
+            Assert.IsFalse(client.Connect(string.Empty));
         }
         [TestMethod]
         public void Uptime_AndElapsed_AdvanceWithoutGoingBackwards()

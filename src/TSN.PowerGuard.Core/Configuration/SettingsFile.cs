@@ -5,7 +5,7 @@ using TSN.PowerGuard.Json;
 
 namespace TSN.PowerGuard.Configuration
 {
-    /// <summary>Reads and writes the settings file.</summary>
+    /// <summary>Reads, migrates and writes the settings file.</summary>
     public static class SettingsFile
     {
         private const string _temporarySuffix = ".tmp";
@@ -17,15 +17,26 @@ namespace TSN.PowerGuard.Configuration
         /// <param name="settings">The settings that were read; the default settings when the file does not exist; <see langword="null"/> when the method returns <see langword="false"/>.</param>
         /// <returns><see langword="false"/> if the file exists but cannot be read or does not hold a JSON object, so that the caller can keep the settings it already has; otherwise <see langword="true"/>.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="path"/> is <see langword="null"/>.</exception>
-        public static bool TryLoad(string path, out PowerGuardSettings settings)
+        public static bool TryLoad(string path, out PowerGuardSettings settings) => TryLoad(path, out settings, out _);
+        /// <summary>Reads the settings file and reports whether it was migrated from version 1.0.</summary>
+        /// <param name="path">The path of the settings file.</param>
+        /// <param name="settings">The settings that were read; the default settings when the file does not exist; <see langword="null"/> when the method returns <see langword="false"/>.</param>
+        /// <param name="migratedFromLegacy">When the method returns <see langword="true"/>, <see langword="true"/> if the file was in version 1.0 format and migrated.</param>
+        /// <returns><see langword="false"/> if the file exists but cannot be read or does not hold a JSON object; otherwise <see langword="true"/>.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="path"/> is <see langword="null"/>.</exception>
+        public static bool TryLoad(string path, out PowerGuardSettings settings, out bool migratedFromLegacy)
         {
             if (path == null)
                 throw new ArgumentNullException(nameof(path));
             settings = null;
+            migratedFromLegacy = false;
             try
             {
                 if (JsonValue.TryParse(File.ReadAllText(path, Encoding.UTF8), out var json) && json.IsObject)
+                {
+                    migratedFromLegacy = PowerGuardSettings.IsLegacyJson(json);
                     settings = PowerGuardSettings.FromJson(json);
+                }
             }
             catch (Exception ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException)
             {
@@ -35,6 +46,19 @@ namespace TSN.PowerGuard.Configuration
             {
             }
             return settings != null;
+        }
+        /// <summary>Creates a backup copy of a legacy settings file if no backup exists yet.</summary>
+        /// <param name="sourcePath">The path of the existing settings file.</param>
+        /// <param name="backupPath">The path of the backup file.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="sourcePath"/> or <paramref name="backupPath"/> is <see langword="null"/>.</exception>
+        public static void BackupLegacyIfNeeded(string sourcePath, string backupPath)
+        {
+            if (sourcePath == null)
+                throw new ArgumentNullException(nameof(sourcePath));
+            if (backupPath == null)
+                throw new ArgumentNullException(nameof(backupPath));
+            if (File.Exists(sourcePath) && !File.Exists(backupPath))
+                File.Copy(sourcePath, backupPath, false);
         }
         /// <summary>Writes the settings file. The file is replaced in a single step, so a reader never sees a partly written file.</summary>
         /// <param name="path">The path of the settings file. Its folder is created when it does not exist.</param>

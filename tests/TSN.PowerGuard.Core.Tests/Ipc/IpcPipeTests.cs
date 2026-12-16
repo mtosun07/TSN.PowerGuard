@@ -120,7 +120,7 @@ namespace TSN.PowerGuard.Tests.Ipc
                 using (var client = new IpcClient(name))
                 {
                     await stream.ConnectAsync(15000).ConfigureAwait(false);
-                    var outdated = Frame("{\"v\":2,\"type\":\"pause\",\"minutes\":5}");
+                    var outdated = Frame("{\"v\":1,\"type\":\"pause\",\"minutes\":5}");
                     await stream.WriteAsync(outdated, 0, outdated.Length).ConfigureAwait(false);
                     Assert.AreEqual(IpcMessageTypes.Incompatible, (await IpcFraming.ReadAsync(stream).ConfigureAwait(false)).Type);
                     client.Start();

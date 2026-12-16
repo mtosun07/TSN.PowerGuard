@@ -7,12 +7,14 @@
         Icon="/Resources/App.ico"
         Style="{StaticResource WindowStyle}"
         WindowStartupLocation="CenterScreen"
-        Width="980"
-        Height="720"
-        MinWidth="760"
-        MinHeight="520">
+        Width="940"
+        Height="660"
+        MinWidth="740"
+        MinHeight="480">
     <TabControl x:Name="_tabs">
-        <TabItem x:Name="_statusTab" Header="{l:Text tab.status}" />
+        <TabItem x:Name="_homeTab" Header="{l:Text tab.home}" />
+        <TabItem x:Name="_devicesTab" Header="{l:Text tab.devices}" />
+        <TabItem x:Name="_networksTab" Header="{l:Text tab.networks}" />
         <TabItem x:Name="_logTab" Header="{l:Text tab.log}" />
         <TabItem x:Name="_settingsTab" Header="{l:Text tab.settings}" />
     </TabControl>

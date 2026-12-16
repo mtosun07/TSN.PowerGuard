@@ -46,12 +46,16 @@ namespace TSN.PowerGuard
             _manager.Activate();
         }
 
+        private static string SanitizePipeName(string pipeName) => new string(pipeName.Select(x => char.IsLetterOrDigit(x) || x == '.' || x == '_' || x == '-' ? x : '_').ToArray());
+
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
+            AppPaths.ConfigureFromArguments(e.Args);
             var trayOnly = e.Args.Any(x => string.Equals(x, _trayArgument, StringComparison.OrdinalIgnoreCase));
-            _show = new EventWaitHandle(false, EventResetMode.AutoReset, _showName);
-            _instance = new Mutex(true, _instanceName, out var first);
+            var suffix = AppPaths.IsCustomPipe ? "." + SanitizePipeName(AppPaths.PipeName) : string.Empty;
+            _show = new EventWaitHandle(false, EventResetMode.AutoReset, _showName + suffix);
+            _instance = new Mutex(true, _instanceName + suffix, out var first);
             if (!first)
             {
                 _instance.Dispose();
@@ -80,6 +84,8 @@ namespace TSN.PowerGuard
         {
             _showWait?.Unregister(null);
             _showWait = null;
+            _manager?.Dispose();
+            _manager = null;
             _tray?.Dispose();
             _tray = null;
             _alerts?.Dispose();

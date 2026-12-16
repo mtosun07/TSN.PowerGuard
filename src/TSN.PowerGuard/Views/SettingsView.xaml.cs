@@ -1,272 +1,485 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
-using System.Net;
-using System.Net.NetworkInformation;
+using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Media;
 using TSN.PowerGuard.Configuration;
 using TSN.PowerGuard.Ipc;
 using TSN.PowerGuard.Localization;
-using TSN.PowerGuard.Net;
+using TSN.PowerGuard.Monitoring;
+using TSN.PowerGuard.Updates;
 
 namespace TSN.PowerGuard.Views
 {
     /// <summary>
-    /// The settings tab: every setting with a short explanation, the connection points and the witnesses.
+    /// The Settings tab: UPS runtime in minutes, timing presets with non-blocking warnings, general options, manually
+    /// triggered SHA-256 verified GitHub updates, and collapsible advanced parameters.
     /// </summary>
-    /// <remarks>
-    /// Nothing is written here. Saving sends the values to the service, which validates them, writes the settings
-    /// file and answers with the result; the errors and the remarks of that answer are shown under the tables.
-    /// </remarks>
-    internal sealed partial class SettingsView : UserControl
+    internal sealed partial class SettingsView : UserControl, IDisposable
     {
-        public SettingsView(AppSession session)
+        public SettingsView(AppSession session, Action openWizard)
         {
             InitializeComponent();
             _session = session;
-            var translator = session.Translator;
-            _editors = new Dictionary<string, FrameworkElement>(StringComparer.Ordinal);
-            _profiles = new ObservableCollection<string>();
-            _uplinkRows = new ObservableCollection<EndpointRow>();
-            _witnessRows = new ObservableCollection<EndpointRow>();
-            Resources[_connectionsResource] = new[] { new KeyValuePair<ConnectionKind, string>(ConnectionKind.Automatic, translator[_connectionAutomaticKey]), new KeyValuePair<ConnectionKind, string>(ConnectionKind.Wifi, translator[_connectionWifiKey]), new KeyValuePair<ConnectionKind, string>(ConnectionKind.Ethernet, translator[_connectionEthernetKey]) };
-            Resources[_profilesResource] = _profiles;
-            _uplinks.ItemsSource = _uplinkRows;
-            _witnesses.ItemsSource = _witnessRows;
-            _uplinks.PreviewMouseWheel += OnGridMouseWheel;
-            _witnesses.PreviewMouseWheel += OnGridMouseWheel;
-            BuildEditors(translator);
+            _openWizard = openWizard;
+            _updates = new UpdateService();
+            _advancedEditors = new Dictionary<string, FrameworkElement>(StringComparer.Ordinal);
+            InitializeGeneralControls();
+            BuildAdvancedEditors();
             Show(session.Settings);
+            _session.SettingsChanged += OnSettingsChanged;
+            _session.StatusChanged += OnStatusChanged;
             _session.SaveCompleted += OnSaveCompleted;
         }
 
 
 
-        private const string _connectionsResource = "Connections";
-        private const string _profilesResource = "Profiles";
         private const string _labelKey = "setting.{0}.label";
         private const string _helpKey = "setting.{0}.help";
         private const string _automaticLanguageKey = "lang.auto";
-        private const string _connectionAutomaticKey = "uplink.connection.auto";
-        private const string _connectionWifiKey = "uplink.connection.wifi";
-        private const string _connectionEthernetKey = "uplink.connection.ethernet";
-        private const string _uplinkNameKey = "uplink.defaultName";
-        private const string _witnessNameKey = "witness.defaultName";
-        private const string _pingOkKey = "ping.ok";
-        private const string _pingFailKey = "ping.fail";
-        private const string _pingInvalidKey = "ping.invalid";
-        private const string _saveOkKey = "save.ok";
-        private const string _saveFailedKey = "save.failed";
-        private const string _languageChangedKey = "save.languageChanged";
-        private const string _noServiceKey = "status.noService";
-        private const string _errorBrush = "AlertBrush";
-        private const string _successBrush = "NormalBrush";
+        private const string _normalBrush = "NormalBrush";
+        private const string _attentionBrush = "AttentionBrush";
+        private const string _alarmBrush = "AlertBrush";
         private const string _helpStyle = "HelpText";
+        private const int _secondsPerMinute = 60;
         private const double _numberWidth = 90D;
-        private const double _languageWidth = 220D;
 
-        private static readonly Thickness _labelMargin = new Thickness(0D, 6D, 20D, 6D);
-        private static readonly Thickness _editorMargin = new Thickness(0D, 4D, 20D, 4D);
+        private static readonly HashSet<string> _primaryKeys = new HashSet<string>(StringComparer.Ordinal)
+        {
+            nameof(PowerGuardSettings.Language),
+            nameof(PowerGuardSettings.WizardCompleted),
+            nameof(PowerGuardSettings.PowerWatcherEnabled),
+            nameof(PowerGuardSettings.InternetWatcherEnabled),
+            nameof(PowerGuardSettings.InternetSwitchEnabled),
+            nameof(PowerGuardSettings.TestMode),
+            nameof(PowerGuardSettings.OutageSeconds),
+            nameof(PowerGuardSettings.WarningSeconds),
+            nameof(PowerGuardSettings.CustomOutageSeconds),
+            nameof(PowerGuardSettings.CustomWarningSeconds),
+            nameof(PowerGuardSettings.UpsRuntimeSeconds),
+            nameof(PowerGuardSettings.BeepEnabled)
+        };
+        private static readonly char[] _probeSeparators = { ',', ';', ' ' };
+        private static readonly Thickness _labelMargin = new Thickness(0D, 6D, 18D, 6D);
+        private static readonly Thickness _editorMargin = new Thickness(0D, 4D, 18D, 4D);
         private static readonly Thickness _helpMargin = new Thickness(0D, 6D, 0D, 6D);
-        private static readonly Thickness _togglePadding = new Thickness(0D, 4D, 0D, 4D);
 
         private readonly AppSession _session;
-        private readonly Dictionary<string, FrameworkElement> _editors;
-        private readonly ObservableCollection<string> _profiles;
-        private readonly ObservableCollection<EndpointRow> _uplinkRows;
-        private readonly ObservableCollection<EndpointRow> _witnessRows;
+        private readonly Action _openWizard;
+        private readonly UpdateService _updates;
+        private readonly Dictionary<string, FrameworkElement> _advancedEditors;
+        private CancellationTokenSource _updateCancellation;
+        private ReleaseAssetInfo _pendingRelease;
         private string _languageBeforeSave;
+        private bool _updating;
+        private bool _dirty;
+        private bool _awaitingSave;
+        private int _customOutageSeconds;
+        private int _customWarningSeconds;
+        private int _recommendedFullCheckSeconds;
 
 
 
-        private static FrameworkElement CreateEditor(SettingDefinition definition, Translator translator)
+        private void InitializeGeneralControls()
         {
-            switch (definition.Kind)
-            {
-                case SettingKind.Toggle:
-                    return new CheckBox { Padding = _togglePadding };
-                case SettingKind.Language:
-                    return new ComboBox { Width = _languageWidth, SelectedValuePath = nameof(KeyValuePair<string, string>.Key), DisplayMemberPath = nameof(KeyValuePair<string, string>.Value), ItemsSource = new[] { new KeyValuePair<string, string>(PowerGuardSettings.AutomaticLanguage, translator[_automaticLanguageKey]) }.Concat(Translator.GetAvailableLanguages(AppPaths.LanguageDirectory).Select(x => new KeyValuePair<string, string>(x.Code, x.Name))).ToArray() };
-                default:
-                    return new TextBox { Width = _numberWidth, MaxLength = 9, HorizontalAlignment = HorizontalAlignment.Left };
-            }
+            var translator = _session.Translator;
+            _languageCombo.SelectedValuePath = nameof(KeyValuePair<string, string>.Key);
+            _languageCombo.DisplayMemberPath = nameof(KeyValuePair<string, string>.Value);
+            _languageCombo.ItemsSource = new[] { new KeyValuePair<string, string>(PowerGuardSettings.AutomaticLanguage, translator[_automaticLanguageKey]) }.Concat(Translator.GetAvailableLanguages(AppPaths.LanguageDirectory).Select(x => new KeyValuePair<string, string>(x.Code, x.Name))).ToArray();
         }
-        private void BuildEditors(Translator translator)
+        private void BuildAdvancedEditors()
         {
-            foreach (var definition in SettingCatalog.All)
+            var translator = _session.Translator;
+            var definitions = SettingCatalog.All.Where(x => !_primaryKeys.Contains(x.Key)).ToArray();
+            for (var row = 0; row < definitions.Length; row++)
             {
-                var row = _editorGrid.RowDefinitions.Count;
-                var label = new TextBlock { Text = translator[string.Format(CultureInfo.InvariantCulture, _labelKey, definition.Key)], Margin = _labelMargin, VerticalAlignment = VerticalAlignment.Top, FontWeight = FontWeights.SemiBold };
-                var editor = CreateEditor(definition, translator);
-                var help = new TextBlock { Text = translator[string.Format(CultureInfo.InvariantCulture, _helpKey, definition.Key)], Margin = _helpMargin, Style = (Style)FindResource(_helpStyle) };
+                _advancedGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                var definition = definitions[row];
+                var label = new TextBlock { Text = translator[string.Format(CultureInfo.InvariantCulture, _labelKey, definition.Key)], VerticalAlignment = VerticalAlignment.Center, Margin = _labelMargin };
+                FrameworkElement editor = definition.Kind == SettingKind.Toggle ? (FrameworkElement)new CheckBox { VerticalAlignment = VerticalAlignment.Center } : new TextBox { Width = _numberWidth, HorizontalAlignment = HorizontalAlignment.Left, MaxLength = 10 };
+                var help = new TextBlock { Text = translator[string.Format(CultureInfo.InvariantCulture, _helpKey, definition.Key)], Style = (Style)FindResource(_helpStyle), VerticalAlignment = VerticalAlignment.Center, Margin = _helpMargin };
                 editor.Margin = _editorMargin;
-                editor.HorizontalAlignment = HorizontalAlignment.Left;
-                editor.VerticalAlignment = VerticalAlignment.Top;
-                _editorGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                foreach (var element in new FrameworkElement[] { label, editor, help })
-                {
-                    Grid.SetRow(element, row);
-                    Grid.SetColumn(element, _editorGrid.Children.Count % 3);
-                    _editorGrid.Children.Add(element);
-                }
-                _editors.Add(definition.Key, editor);
+                Grid.SetRow(label, row);
+                Grid.SetRow(editor, row);
+                Grid.SetRow(help, row);
+                Grid.SetColumn(label, 0);
+                Grid.SetColumn(editor, 1);
+                Grid.SetColumn(help, 2);
+                _advancedGrid.Children.Add(label);
+                _advancedGrid.Children.Add(editor);
+                _advancedGrid.Children.Add(help);
+                _advancedEditors.Add(definition.Key, editor);
             }
         }
         private void Show(PowerGuardSettings settings)
         {
-            foreach (var definition in SettingCatalog.All)
-                switch (_editors[definition.Key])
-                {
-                    case CheckBox toggle:
-                        toggle.IsChecked = settings.GetToggle(definition);
-                        break;
-                    case ComboBox language:
-                        language.SelectedValue = language.Items.Cast<KeyValuePair<string, string>>().Select(x => x.Key).FirstOrDefault(x => string.Equals(x, settings.Language, StringComparison.OrdinalIgnoreCase)) ?? PowerGuardSettings.AutomaticLanguage;
-                        break;
-                    case TextBox number:
-                        number.Text = settings.GetNumber(definition).ToString(CultureInfo.CurrentCulture);
-                        break;
-                }
-            _uplinkRows.Clear();
-            foreach (var uplink in settings.Uplinks)
-                _uplinkRows.Add(new EndpointRow(uplink.Enabled, uplink.Name, uplink.Address, uplink.Connection, uplink.WifiProfile));
-            _witnessRows.Clear();
-            foreach (var witness in settings.Witnesses)
-                _witnessRows.Add(new EndpointRow(witness.Enabled, witness.Name, witness.Address, ConnectionKind.Automatic, null));
-            RefreshProfiles();
-        }
-        private PowerGuardSettings Collect()
-        {
-            var settings = PowerGuardSettings.FromJson(_session.Settings.ToJson());
-            foreach (var definition in SettingCatalog.All)
-                switch (_editors[definition.Key])
-                {
-                    case CheckBox toggle:
-                        settings.SetToggle(definition, toggle.IsChecked == true);
-                        break;
-                    case ComboBox language:
-                        settings.Language = language.SelectedValue as string ?? PowerGuardSettings.AutomaticLanguage;
-                        break;
-                    case TextBox number when int.TryParse(number.Text, NumberStyles.Integer, CultureInfo.CurrentCulture, out var value):
-                        settings.SetNumber(definition, definition.Clamp(value));
-                        break;
-                }
-            settings.Uplinks = _uplinkRows.Select(x => new Uplink(x.Name, (x.Address ?? string.Empty).Trim(), x.Connection, x.WifiProfile, x.Enabled)).ToArray();
-            settings.Witnesses = _witnessRows.Select(x => new Witness(x.Name, (x.Address ?? string.Empty).Trim(), x.Enabled)).ToArray();
-            return settings;
-        }
-        private void RefreshProfiles()
-        {
-            var saved = WlanClient.GetProfiles();
-            var wanted = new[] { string.Empty }.Concat(saved).Concat(_uplinkRows.Select(x => x.WifiProfile)).Distinct(StringComparer.Ordinal).ToArray();
-            foreach (var profile in _profiles.Except(wanted, StringComparer.Ordinal).ToArray())
-                _profiles.Remove(profile);
-            foreach (var profile in wanted.Except(_profiles, StringComparer.Ordinal).ToArray())
-                _profiles.Add(profile);
-            _noProfiles.Visibility = saved.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
-        private void ShowMessage(string text, string brush)
-        {
-            _message.Text = text;
-            _message.Foreground = (Brush)FindResource(brush);
-            _message.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
-        private async Task PingAsync(EndpointRow row)
-        {
-            var translator = _session.Translator;
-            var address = (row.Address ?? string.Empty).Trim();
-            if (!SettingsValidator.IsValidAddress(address))
-            {
-                row.LastCheck = translator[_pingInvalidKey];
-                return;
-            }
-            var succeeded = false;
-            var milliseconds = 0L;
+            _updating = true;
             try
             {
-                using (var ping = new Ping())
+                _customOutageSeconds = settings.CustomOutageSeconds;
+                _customWarningSeconds = settings.CustomWarningSeconds;
+                _upsMinutesBox.Text = Math.Max(1, (int)Math.Round(settings.UpsRuntimeSeconds / (double)_secondsPerMinute)).ToString(CultureInfo.InvariantCulture);
+                _fastPresetRadio.IsChecked = settings.TimingPreset == TimingPreset.Fast;
+                _balancedPresetRadio.IsChecked = settings.TimingPreset == TimingPreset.Balanced;
+                _cautiousPresetRadio.IsChecked = settings.TimingPreset == TimingPreset.Cautious;
+                _customPresetRadio.IsChecked = settings.TimingPreset == TimingPreset.Custom;
+                _outageSecondsBox.Text = settings.OutageSeconds.ToString(CultureInfo.InvariantCulture);
+                _warningSecondsBox.Text = settings.WarningSeconds.ToString(CultureInfo.InvariantCulture);
+                _languageCombo.SelectedValue = settings.Language;
+                _beepCheck.IsChecked = settings.BeepEnabled;
+                _testModeCheck.IsChecked = settings.TestMode;
+                _probeAddressesBox.Text = string.Join(", ", settings.InternetProbeAddresses);
+                foreach (var definition in SettingCatalog.All.Where(x => !_primaryKeys.Contains(x.Key)))
+                    WriteEditor(_advancedEditors[definition.Key], definition, settings);
+                _dirty = false;
+                UpdateDynamicWarnings();
+            }
+            finally
+            {
+                _updating = false;
+            }
+        }
+        private PowerGuardSettings CollectSettings()
+        {
+            var settings = PowerGuardSettings.FromJson(_session.Settings.ToJson());
+            settings.Language = (_languageCombo.SelectedValue as string) ?? PowerGuardSettings.AutomaticLanguage;
+            settings.BeepEnabled = _beepCheck.IsChecked == true;
+            settings.TestMode = _testModeCheck.IsChecked == true;
+            if (int.TryParse(_upsMinutesBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes))
+                settings.UpsRuntimeSeconds = Math.Max(1, minutes) * _secondsPerMinute;
+            foreach (var definition in SettingCatalog.All.Where(x => !_primaryKeys.Contains(x.Key)))
+                ReadEditor(_advancedEditors[definition.Key], definition, settings);
+            settings.CustomOutageSeconds = _customOutageSeconds;
+            settings.CustomWarningSeconds = _customWarningSeconds;
+            if (_fastPresetRadio.IsChecked == true)
+                settings.TimingPreset = TimingPreset.Fast;
+            else if (_balancedPresetRadio.IsChecked == true)
+                settings.TimingPreset = TimingPreset.Balanced;
+            else if (_cautiousPresetRadio.IsChecked == true)
+                settings.TimingPreset = TimingPreset.Cautious;
+            else
+                settings.TimingPreset = TimingPreset.Custom;
+            if (int.TryParse(_outageSecondsBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var outage))
+                settings.OutageSeconds = outage;
+            if (int.TryParse(_warningSecondsBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var warning))
+                settings.WarningSeconds = warning;
+            settings.InternetProbeAddresses = (_probeAddressesBox.Text ?? string.Empty).Split(_probeSeparators, StringSplitOptions.RemoveEmptyEntries);
+            return settings;
+        }
+        private void UpdateDynamicWarnings()
+        {
+            var draft = CollectSettings();
+            var fullCheck = SettingsValidator.GetFullCheckSeconds(draft);
+            var translator = _session.Translator;
+            _recommendedFullCheckSeconds = fullCheck;
+            if (draft.PowerWatcherEnabled && draft.OutageSeconds < fullCheck)
+            {
+                _fullCheckText.Text = "\u25B2 " + translator.Format("save.fullCheckNotice", fullCheck, draft.OutageSeconds);
+                _fixFullCheckButton.Content = translator.Format("settings.fixFullCheckBtn", fullCheck);
+                _fullCheckBanner.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                _fullCheckBanner.Visibility = Visibility.Collapsed;
+            }
+            var total = (draft.PowerWatcherEnabled ? Math.Max(draft.OutageSeconds, fullCheck) : draft.OutageSeconds) + draft.WarningSeconds + _secondsPerMinute;
+            if (draft.PowerWatcherEnabled && total > draft.UpsRuntimeSeconds)
+            {
+                _upsWarningText.Text = "\u25B2 " + translator.Format("save.upsWarning", total, draft.UpsRuntimeSeconds);
+                _upsWarningBanner.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                _upsWarningBanner.Visibility = Visibility.Collapsed;
+            }
+            UpdateInstallButtonAvailability();
+        }
+        private void UpdateInstallButtonAvailability()
+        {
+            var status = _session.Status;
+            var outageActive = status != null && (status.Alert != AlertKind.None || status.DownSince.HasValue);
+            _installUpdateButton.IsEnabled = _pendingRelease != null && !outageActive;
+            if (_pendingRelease != null && outageActive)
+                ShowUpdateStatus("\u25B2 " + _session.Translator["settings.updateBlockedOutage"], _attentionBrush);
+        }
+        private void OnPresetRadioChecked(object sender, RoutedEventArgs e)
+        {
+            if (_updating)
+                return;
+            _updating = true;
+            try
+            {
+                var preset = _fastPresetRadio.IsChecked == true ? TimingPreset.Fast : _balancedPresetRadio.IsChecked == true ? TimingPreset.Balanced : _cautiousPresetRadio.IsChecked == true ? TimingPreset.Cautious : TimingPreset.Custom;
+                if (preset.TryGetTimings(out var outage, out var warning))
                 {
-                    var reply = await ping.SendPingAsync(IPAddress.Parse(address), _session.Settings.PingTimeoutMs).ConfigureAwait(true);
-                    succeeded = reply.Status == IPStatus.Success;
-                    milliseconds = reply.RoundtripTime;
+                    _outageSecondsBox.Text = outage.ToString(CultureInfo.InvariantCulture);
+                    _warningSecondsBox.Text = warning.ToString(CultureInfo.InvariantCulture);
+                }
+                else
+                {
+                    _outageSecondsBox.Text = _customOutageSeconds.ToString(CultureInfo.InvariantCulture);
+                    _warningSecondsBox.Text = _customWarningSeconds.ToString(CultureInfo.InvariantCulture);
+                }
+                _dirty = true;
+            }
+            finally
+            {
+                _updating = false;
+            }
+            UpdateDynamicWarnings();
+        }
+        private void OnTimingNumberChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_updating)
+                return;
+            _updating = true;
+            try
+            {
+                if (int.TryParse(_outageSecondsBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var outage))
+                    _customOutageSeconds = outage;
+                if (int.TryParse(_warningSecondsBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var warning))
+                    _customWarningSeconds = warning;
+                _fastPresetRadio.IsChecked = false;
+                _balancedPresetRadio.IsChecked = false;
+                _cautiousPresetRadio.IsChecked = false;
+                _customPresetRadio.IsChecked = true;
+                _dirty = true;
+            }
+            finally
+            {
+                _updating = false;
+            }
+            UpdateDynamicWarnings();
+        }
+        private void OnUpsMinutesChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_updating)
+                return;
+            _dirty = true;
+            UpdateDynamicWarnings();
+        }
+        private void OnFixFullCheckClick(object sender, RoutedEventArgs e)
+        {
+            if (_recommendedFullCheckSeconds > 0)
+                _outageSecondsBox.Text = _recommendedFullCheckSeconds.ToString(CultureInfo.InvariantCulture);
+        }
+        private async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
+        {
+            _updateCancellation?.Cancel();
+            _updateCancellation?.Dispose();
+            _updateCancellation = new CancellationTokenSource();
+            var token = _updateCancellation.Token;
+            var translator = _session.Translator;
+            _checkUpdatesButton.IsEnabled = false;
+            _installUpdateButton.Visibility = Visibility.Collapsed;
+            _releasePageButton.Visibility = Visibility.Collapsed;
+            _pendingRelease = null;
+            ShowUpdateStatus(translator["settings.updateChecking"], _attentionBrush);
+            try
+            {
+                var result = await _updates.CheckForUpdatesAsync(token).ConfigureAwait(true);
+                if (!result.IsValid)
+                {
+                    ShowUpdateStatus("\u2716 " + translator.Format("settings.updateCheckFailed", "Invalid release metadata"), _alarmBrush);
+                }
+                else if (result.IsUpToDate)
+                {
+                    ShowUpdateStatus("\u2713 " + translator.Format("settings.updateUpToDate", ReleaseChecker.FormatVersion(UpdateService.CurrentVersion)), _normalBrush);
+                }
+                else
+                {
+                    _pendingRelease = result.Release;
+                    var versionText = ReleaseChecker.FormatVersion(result.Release.Version);
+                    _installUpdateButton.Content = translator.Format("settings.installUpdateBtn", versionText);
+                    _installUpdateButton.Visibility = Visibility.Visible;
+                    if (result.Release.ReleasePageUri != null)
+                        _releasePageButton.Visibility = Visibility.Visible;
+                    ShowUpdateStatus("\u25B2 " + translator.Format("settings.updateAvailable", versionText, result.Release.AssetName), _attentionBrush);
+                    UpdateInstallButtonAvailability();
                 }
             }
-            catch (Exception ex) when (ex is PingException || ex is InvalidOperationException)
+            catch (HttpRequestException ex)
+            {
+                ShowUpdateStatus("\u2716 " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
+            }
+            catch (TaskCanceledException)
             {
             }
-            var time = StatusFormatter.FormatTimeOfDay(DateTime.Now);
-            row.LastCheck = succeeded ? translator.Format(_pingOkKey, milliseconds, time) : translator.Format(_pingFailKey, time);
-        }
-        private void OnSaveCompleted(object sender, SaveResultEventArgs e)
-        {
-            var translator = _session.Translator;
-            _save.IsEnabled = true;
-            if (!e.IsSaved)
+            finally
             {
-                ShowMessage(string.Join(Environment.NewLine, e.Errors.Select(translator.Format)), _errorBrush);
+                _checkUpdatesButton.IsEnabled = true;
+            }
+        }
+        private async void OnInstallUpdateClick(object sender, RoutedEventArgs e)
+        {
+            if (_pendingRelease == null)
+                return;
+            var status = _session.Status;
+            if (status != null && (status.Alert != AlertKind.None || status.DownSince.HasValue))
+            {
+                ShowUpdateStatus("\u25B2 " + _session.Translator["settings.updateBlockedOutage"], _attentionBrush);
                 return;
             }
-            var languageChanged = _languageBeforeSave != null && !string.Equals(_languageBeforeSave, _session.Settings.Language, StringComparison.OrdinalIgnoreCase);
-            ShowMessage(string.Join(Environment.NewLine, new[] { translator[_saveOkKey] }.Concat(e.Notes.Select(translator.Format)).Concat(languageChanged ? new[] { translator[_languageChangedKey] } : Array.Empty<string>())), _successBrush);
-            Show(_session.Settings);
+            _updateCancellation?.Cancel();
+            _updateCancellation?.Dispose();
+            _updateCancellation = new CancellationTokenSource();
+            var token = _updateCancellation.Token;
+            var translator = _session.Translator;
+            _checkUpdatesButton.IsEnabled = false;
+            _installUpdateButton.IsEnabled = false;
+            ShowUpdateStatus(translator.Format("settings.updateDownloading", _pendingRelease.AssetName), _attentionBrush);
+            try
+            {
+                var verified = await UpdateService.DownloadVerifyAndLaunchAsync(_pendingRelease, token).ConfigureAwait(true);
+                if (verified)
+                    ShowUpdateStatus("\u2713 " + translator["settings.updateVerified"], _normalBrush);
+                else
+                    ShowUpdateStatus("\u2716 " + translator["settings.updateHashFailed"], _alarmBrush);
+            }
+            catch (HttpRequestException ex)
+            {
+                ShowUpdateStatus("\u2716 " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
+            }
+            catch (IOException ex)
+            {
+                ShowUpdateStatus("\u2716 " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
+            }
+            catch (Win32Exception ex)
+            {
+                ShowUpdateStatus("\u2716 " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
+            }
+            catch (TaskCanceledException)
+            {
+            }
+            finally
+            {
+                _checkUpdatesButton.IsEnabled = true;
+                UpdateInstallButtonAvailability();
+            }
         }
+        private void OnOpenReleasePageClick(object sender, RoutedEventArgs e)
+        {
+            if (_pendingRelease == null || _pendingRelease.ReleasePageUri == null)
+                return;
+            try
+            {
+                using (Process.Start(new ProcessStartInfo { FileName = _pendingRelease.ReleasePageUri.AbsoluteUri, UseShellExecute = true }))
+                {
+                }
+            }
+            catch (Win32Exception)
+            {
+            }
+        }
+        private void OnOpenWizardClick(object sender, RoutedEventArgs e) => _openWizard();
         private void OnSaveClick(object sender, RoutedEventArgs e)
         {
+            var settings = CollectSettings();
             _languageBeforeSave = _session.Settings.Language;
-            if (_session.Send(IpcMessage.SaveSettings(Collect())))
-                _save.IsEnabled = false;
-            else
-                ShowMessage(_session.Translator.Format(_saveFailedKey, _session.Translator[_noServiceKey]), _errorBrush);
+            _awaitingSave = true;
+            _save.IsEnabled = false;
+            if (!_session.Send(IpcMessage.SaveSettings(settings)))
+            {
+                _awaitingSave = false;
+                _save.IsEnabled = true;
+                ShowMessage(_session.Translator["status.noService"], _alarmBrush);
+            }
         }
         private void OnReloadClick(object sender, RoutedEventArgs e)
         {
             Show(_session.Settings);
-            ShowMessage(string.Empty, _successBrush);
+            _message.Visibility = Visibility.Collapsed;
         }
         private void OnDefaultsClick(object sender, RoutedEventArgs e)
         {
-            var settings = Collect();
-            settings.ResetToDefaults();
-            Show(settings);
+            var current = CollectSettings();
+            var defaults = new PowerGuardSettings
+            {
+                Language = current.Language,
+                WizardCompleted = current.WizardCompleted,
+                PowerWatcherEnabled = current.PowerWatcherEnabled,
+                InternetWatcherEnabled = current.InternetWatcherEnabled,
+                InternetSwitchEnabled = current.InternetSwitchEnabled,
+                Devices = current.Devices,
+                Networks = current.Networks
+            };
+            Show(defaults);
+            _dirty = true;
+            _message.Visibility = Visibility.Collapsed;
         }
-        private void OnAddUplinkClick(object sender, RoutedEventArgs e) => _uplinkRows.Add(new EndpointRow(true, _session.Translator.Format(_uplinkNameKey, _uplinkRows.Count + 1), string.Empty, ConnectionKind.Automatic, null));
-        private void OnAddWitnessClick(object sender, RoutedEventArgs e) => _witnessRows.Add(new EndpointRow(true, _session.Translator.Format(_witnessNameKey, _witnessRows.Count + 1), string.Empty, ConnectionKind.Automatic, null));
-        private void OnRemoveUplinkClick(object sender, RoutedEventArgs e) => _uplinkRows.Remove(_uplinks.SelectedItem as EndpointRow);
-        private void OnRemoveWitnessClick(object sender, RoutedEventArgs e) => _witnessRows.Remove(_witnesses.SelectedItem as EndpointRow);
-        private void OnMoveUpClick(object sender, RoutedEventArgs e) => Move(-1);
-        private void OnMoveDownClick(object sender, RoutedEventArgs e) => Move(1);
-        private void Move(int offset)
+        private void OnSettingsChanged(object sender, EventArgs e)
         {
-            var index = _uplinks.SelectedIndex;
-            if (index < 0 || index + offset < 0 || index + offset >= _uplinkRows.Count)
+            if (!_dirty && !_awaitingSave)
+                Show(_session.Settings);
+        }
+        private void OnStatusChanged(object sender, EventArgs e) => UpdateInstallButtonAvailability();
+        private void OnSaveCompleted(object sender, SaveResultEventArgs e)
+        {
+            if (!_awaitingSave)
                 return;
-            _uplinkRows.Move(index, index + offset);
-            _uplinks.SelectedIndex = index + offset;
+            _awaitingSave = false;
+            _save.IsEnabled = true;
+            var translator = _session.Translator;
+            if (e.IsSaved)
+            {
+                _dirty = false;
+                var lines = new List<string> { "\u2713 " + translator["save.ok"] };
+                foreach (var note in e.Notes)
+                    lines.Add("\u25B2 " + translator.Format(note));
+                if (!string.Equals(_languageBeforeSave, _session.Settings.Language, StringComparison.OrdinalIgnoreCase))
+                    lines.Add(translator["save.languageChanged"]);
+                ShowMessage(string.Join(Environment.NewLine, lines), e.Notes.Count > 0 ? _attentionBrush : _normalBrush);
+            }
+            else
+            {
+                ShowMessage("\u2716 " + string.Join(Environment.NewLine, e.Errors.Select(x => translator.Format(x))), _alarmBrush);
+            }
         }
-        private async void OnPingUplinkClick(object sender, RoutedEventArgs e)
+        private void ShowMessage(string text, string brushKey)
         {
-            if (_uplinks.SelectedItem is EndpointRow row)
-                await PingAsync(row).ConfigureAwait(true);
+            _message.Text = text;
+            _message.Foreground = (Brush)FindResource(brushKey);
+            _message.Visibility = Visibility.Visible;
         }
-        private async void OnPingWitnessClick(object sender, RoutedEventArgs e)
+        private void ShowUpdateStatus(string text, string brushKey)
         {
-            if (_witnesses.SelectedItem is EndpointRow row)
-                await PingAsync(row).ConfigureAwait(true);
-        }
-        private void OnRefreshProfilesClick(object sender, RoutedEventArgs e) => RefreshProfiles();
-        private void OnRowMouseDown(object sender, MouseButtonEventArgs e) => ((DataGridRow)sender).IsSelected = true;
-        private void OnGridMouseWheel(object sender, MouseWheelEventArgs e)
-        {
-            e.Handled = true;
-            _scroll.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = MouseWheelEvent, Source = sender });
+            _updateStatusText.Text = text;
+            _updateStatusText.Foreground = (Brush)FindResource(brushKey);
+            _updateStatusText.Visibility = Visibility.Visible;
         }
 
-        public void Detach() => _session.SaveCompleted -= OnSaveCompleted;
+        private static void WriteEditor(FrameworkElement editor, SettingDefinition definition, PowerGuardSettings settings)
+        {
+            if (editor is CheckBox check)
+                check.IsChecked = settings.GetToggle(definition);
+            else if (editor is TextBox box)
+                box.Text = settings.GetNumber(definition).ToString(CultureInfo.InvariantCulture);
+        }
+        private static void ReadEditor(FrameworkElement editor, SettingDefinition definition, PowerGuardSettings settings)
+        {
+            if (editor is CheckBox check)
+                settings.SetToggle(definition, check.IsChecked == true);
+            else if (editor is TextBox box && int.TryParse(box.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+                settings.SetNumber(definition, value);
+        }
+
+        public void Detach() => Dispose();
+        public void Dispose()
+        {
+            _session.SettingsChanged -= OnSettingsChanged;
+            _session.StatusChanged -= OnStatusChanged;
+            _session.SaveCompleted -= OnSaveCompleted;
+            _updateCancellation?.Cancel();
+            _updateCancellation?.Dispose();
+            _updates.Dispose();
+        }
     }
 }

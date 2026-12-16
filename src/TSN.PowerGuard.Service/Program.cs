@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using System.ServiceProcess;
 
 namespace TSN.PowerGuard.Service
@@ -14,6 +15,7 @@ namespace TSN.PowerGuard.Service
             using (var host = new ServiceHost())
             {
                 host.Start();
+                Console.WriteLine("TSN PowerGuard service is running in console mode (pipe: " + AppPaths.PipeName + "). Press Enter to stop.");
                 Console.ReadLine();
             }
         }
@@ -24,7 +26,8 @@ namespace TSN.PowerGuard.Service
         }
         private static void Main(string[] args)
         {
-            if (args.Length == 1 && string.Equals(args[0], _consoleArgument, StringComparison.OrdinalIgnoreCase))
+            AppPaths.ConfigureFromArguments(args);
+            if (args.Any(x => string.Equals(x, _consoleArgument, StringComparison.OrdinalIgnoreCase)))
                 RunInConsole();
             else
                 RunAsService();

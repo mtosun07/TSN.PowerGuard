@@ -13,8 +13,7 @@ using TSN.PowerGuard.Logging;
 namespace TSN.PowerGuard.Views
 {
     /// <summary>
-    /// The log tab: the events of the current log file, newest first. Only the time, the identifier and the values
-    /// are taken from the file; the description is built again in the selected language.
+    /// The History tab: the events of the current log file, newest first, with non-color-only severity markers.
     /// </summary>
     internal sealed partial class LogView : UserControl
     {
@@ -81,14 +80,40 @@ namespace TSN.PowerGuard.Views
             }
         }
 
-        private static LogRow ToRow(Translator translator, LogEntry entry) => new LogRow(DateTime.TryParseExact(entry.Time, _fileTimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time) ? StatusFormatter.FormatDateTime(time) : entry.Time, entry.Id, entry.Describe(translator));
+        private static string GetLevelSymbol(string eventId)
+        {
+            switch (eventId)
+            {
+                case EventIds.WarningShown:
+                case EventIds.WarningNotShown:
+                case EventIds.WarningShownAgain:
+                case EventIds.FinalWarningShown:
+                case EventIds.ShuttingDown:
+                case EventIds.ShutdownFailed:
+                case EventIds.UpsLimitReached:
+                    return "\u2716";
+                case EventIds.AllDown:
+                case EventIds.AllDevicesDown:
+                case EventIds.InternetConnectionLost:
+                case EventIds.InternetAllFailedBackoff:
+                case EventIds.WifiLocationDenied:
+                case EventIds.SingleUplink:
+                case EventIds.Paused:
+                case EventIds.InternetPaused:
+                    return "\u25B2";
+                default:
+                    return "\u25CF";
+            }
+        }
+        private static LogRow ToRow(Translator translator, LogEntry entry) => new LogRow(GetLevelSymbol(entry.Id), DateTime.TryParseExact(entry.Time, _fileTimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time) ? StatusFormatter.FormatDateTime(time) : entry.Time, entry.Id, entry.Describe(translator));
 
 
 
         private sealed class LogRow
         {
-            public LogRow(string time, string id, string text)
+            public LogRow(string levelSymbol, string time, string id, string text)
             {
+                LevelSymbol = levelSymbol;
                 Time = time;
                 Id = id;
                 Text = text;
@@ -96,6 +121,7 @@ namespace TSN.PowerGuard.Views
 
 
 
+            public string LevelSymbol { get; }
             public string Time { get; }
             public string Id { get; }
             public string Text { get; }

@@ -11,6 +11,14 @@
         public const string Pause = "pause";
         /// <summary>Application to service: end the pause.</summary>
         public const string Resume = "resume";
+        /// <summary>Application to service: pause the internet watcher.</summary>
+        public const string PauseInternet = "pauseInternet";
+        /// <summary>Application to service: end the internet watcher pause.</summary>
+        public const string ResumeInternet = "resumeInternet";
+        /// <summary>Application to service: pause both watchers.</summary>
+        public const string PauseBoth = "pauseBoth";
+        /// <summary>Application to service: resume both watchers.</summary>
+        public const string ResumeBoth = "resumeBoth";
         /// <summary>Application to service: the answer a user gave to a warning.</summary>
         public const string Answer = "answer";
         /// <summary>Application to service: a user closed the small warning window.</summary>

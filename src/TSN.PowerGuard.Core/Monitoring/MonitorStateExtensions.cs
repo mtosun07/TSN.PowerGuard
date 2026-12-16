@@ -7,7 +7,7 @@ namespace TSN.PowerGuard.Monitoring
     /// </summary>
     public static class MonitorStateExtensions
     {
-        private static readonly string[] _codes = { "none", "disabled", "notConfigured", "localNetworkOff", "arming", "normal", "onBackup", "witnessOnly", "allDown", "switching", "switched", "warning", "shuttingDown", "paused", "manual", "finalWarning" };
+        private static readonly string[] _codes = { "none", "disabled", "notConfigured", "localNetworkOff", "arming", "normal", "onBackup", "witnessOnly", "allDown", "switching", "switched", "warning", "shuttingDown", "paused", "manual", "finalWarning", "checking" };
 
 
 

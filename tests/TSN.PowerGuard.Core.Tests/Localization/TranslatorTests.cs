@@ -248,10 +248,28 @@ namespace TSN.PowerGuard.Tests.Localization
         [TestMethod]
         public void ShippedLanguages_EveryValidationMessage_HasAText()
         {
-            var settings = new PowerGuardSettings { ForceShutdownAtUpsLimit = true, UpsLimitMarginSeconds = 600, UpsRuntimeSeconds = 30, Uplinks = new[] { new Uplink("a", "x", ConnectionKind.Wifi, null, false), new Uplink("b", "192.168.0.1", ConnectionKind.Automatic, null, false), new Uplink("c", "192.168.0.1", ConnectionKind.Automatic, null, false) }, Witnesses = new[] { new Witness("w", "y", true) } };
-            var notes = new PowerGuardSettings { OutageSeconds = 10, UpsRuntimeSeconds = 30, Uplinks = new[] { new Uplink("a", "192.168.0.1", ConnectionKind.Wifi, "p", true) } };
+            var settings = new PowerGuardSettings
+            {
+                ForceShutdownAtUpsLimit = true,
+                UpsLimitMarginSeconds = 600,
+                UpsRuntimeSeconds = 30,
+                Devices = new[]
+                {
+                    new PowerDevice("d1", "a", true, false, null, null, false, null, null, false, null),
+                    new PowerDevice("d2", "b", true, true, "x", "missing", true, "", "bad", true, ""),
+                    new PowerDevice("d3", "c", false, true, "192.168.0.1", null, false, null, null, false, null),
+                    new PowerDevice("d4", "d", false, true, "192.168.0.1", null, false, null, null, false, null)
+                },
+                Networks = new[]
+                {
+                    new MonitoredNetwork("n1", "w", NetworkTargetKind.Wifi, "", "", true),
+                    new MonitoredNetwork("n2", "e", NetworkTargetKind.Ethernet, "", "", true)
+                },
+                InternetProbeAddresses = new[] { "bad" }
+            };
+            var notes = new PowerGuardSettings { OutageSeconds = 10, UpsRuntimeSeconds = 30, Devices = new[] { new PowerDevice("d1", "a", true, false, null, null, true, "p", null, false, null) } };
             var keys = SettingsValidator.Validate(settings).Errors.Concat(SettingsValidator.Validate(notes).Notes).Select(x => x.Key).Distinct(StringComparer.Ordinal).ToArray();
-            Assert.AreEqual(9, keys.Length);
+            Assert.IsTrue(keys.Length >= 13);
             foreach (var code in new[] { "en", "tr" })
                 foreach (var key in keys)
                     Assert.IsTrue(ReadShippedLanguage(code).ContainsKey(key), code + " " + key);

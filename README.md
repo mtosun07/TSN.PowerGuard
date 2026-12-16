@@ -6,79 +6,70 @@ Many low-cost UPS units keep a computer running during a power cut but cannot te
 
 ## How it works
 
-The network devices that the computer connects through (the modem/router and, optionally, a repeater or access point) are plugged into mains power, **not** into the UPS. When the power goes out, these devices switch off while the computer keeps running on the UPS. PowerGuard pings them at a fixed interval.
+The network devices that the computer connects through (such as the modem/router, a repeater or access point, or a wired camera) are plugged into mains power, **not** into the UPS. When the power goes out, these devices switch off while the computer keeps running on the UPS.
 
-Two kinds of devices are monitored:
+PowerGuard runs two independent watchers:
 
-- **Connection points:** modems, routers, repeaters and access points that the computer connects to the network through, in priority order. The first one is the **primary**. A connection point can be reached over **Wi-Fi** (PowerGuard can switch to it with a saved Wi-Fi profile), over **Ethernet**, or **automatically** (Windows manages the connection; PowerGuard only pings it).
-- **Witness devices (optional):** other mains-powered devices such as a camera or a smart plug. They are only pinged.
-
-The rule is simple: **while any connection point or witness responds, mains power is assumed to be on.**
+- **Power watcher:** watches the devices in **My Devices** (`Ping`, fresh Wi-Fi broadcasts with optional BSSID matching, and user-confirmed directly connected Ethernet cables) without ever switching networks. **Any single positive signal from any watched device confirms mains power is on.**
+- **Internet watcher:** checks configured external IP addresses across the priority-ordered **My Networks** list (Wi-Fi profiles and wired Ethernet connections). By default it notifies only when internet access fails; optionally it tries networks in priority order and stays on the first one with working internet.
 
 | Situation | Meaning | Action |
 |---|---|---|
-| The primary connection point responds | Power is on | None |
-| The primary does not respond, a backup connection point does | Power is on; the primary is restarting or faulty | None, logged once |
-| No connection point responds, a witness does | Power is on | None, logged once |
-| Nothing responds | The computer may be cut off, or the power is out | Wi-Fi switch-over, then warning and safe shutdown |
+| At least one watched device responds (network, fresh Wi-Fi or direct cable) | Mains power is on | None |
+| Computer switched to another Wi-Fi network; a watched device's Wi-Fi broadcast is still seen | Mains power is on | None, logged once (`PG2001`); dependent devices marked "currently unknown" |
+| No power signal after a full check (`OutageSeconds`, default `90 s`) | Power outage suspected | Warning window (`WarningSeconds`, default `60 s`) and safe shutdown |
+| Internet check fails (when enabled) | Internet access lost | Notify only (default) or try next network in **My Networks** (`1 / 5 / 15 min` backoff if none works) |
 
-With the default settings:
+With the default **Balanced** settings (`90 s` wait / `60 s` countdown):
 
-1. Nothing responds for **15 seconds** → the Wi-Fi connection points that are in range are tried in order (switch-over). If one connects and responds, power is on and nothing else happens. While the outage lasts, the switch-over is repeated every minute.
-2. Still nothing responds for **90 seconds** → a full-screen warning appears in the signed-in user's session, with short beeps at normal volume.
-3. The warning lasts **60 seconds**. During this time the user can:
-   - **report a false alarm:** the warning and the shutdown are paused for a chosen number of minutes. The connection points are still monitored, and switching between them goes on. A pause ends when its time is up or when the computer restarts, whichever comes first; the outage count then starts from zero;
+1. Fast signals (directly connected Ethernet cables marked as direct and local network replies) are checked first without switching networks. If none confirms power, a live Wi-Fi scan runs (only recent access point broadcasts are accepted, and devices sharing an SSID can be separated by BSSID).
+2. If still no signal is found and the optional **Temporarily turn on closed connections** setting is on, disabled physical adapters or software-off Wi-Fi radios are opened briefly and restored afterwards (without turning off Airplane Mode on Windows 8.1 and later).
+3. At least one full check must finish, and no signal is seen for **90 seconds** → a full-screen warning appears in the signed-in user's session, with short beeps at normal volume.
+4. The warning lasts **60 seconds**. During this time the user can:
+   - **report a false alarm:** the warning and the shutdown are paused for a chosen number of minutes. The devices are still watched. A pause ends when its time is up or when the computer restarts, whichever comes first; the outage count then starts from zero;
    - **choose "I will shut down myself":** the countdown and the beeps stop and the warning becomes a small window in the bottom-right corner of the screen, so that open work can be saved first. The computer is not shut down automatically. The small window can be moved and minimized, and it closes by itself when the power returns. If it is closed by the user and the outage is still going on **2 minutes** later, the full warning with its countdown is shown again;
    - **shut the computer down at once.**
-4. If any device responds during the warning, the shutdown is cancelled.
-5. Otherwise the computer shuts down, about 2.5 minutes after the outage started. By default, programs that block the shutdown are closed by force, so that the shutdown cannot stall while the battery runs down.
+5. If any watched device gives a positive signal during the warning, the shutdown is cancelled.
+6. Otherwise the computer shuts down cleanly. By default, programs that block the shutdown are closed by force, so that the shutdown cannot stall while the battery runs down.
 
 **Shutdown at the UPS limit (optional, off by default):** after "I will shut down myself", the computer can still be shut down shortly before the UPS runtime is used up. A final warning with a countdown is shown first. It can be stopped; the UPS limit is then no longer applied during that outage.
 
-**Why switch-over matters:** when the computer is connected to the modem's Wi-Fi and the modem loses power, the computer is cut off from the whole network. A repeater that is still powered cannot be reached until the computer connects to the repeater's own Wi-Fi network. PowerGuard makes that connection itself. If the repeater responds, the modem has only restarted or failed, and no shutdown happens.
-
-**Return to the primary:** while the computer is on a backup Wi-Fi connection point, PowerGuard watches for the primary's Wi-Fi network. When it has been in range for **60 seconds** without interruption, PowerGuard connects to it again. The delay prevents constant switching when the power flickers. If the return fails, the computer goes back to the backup and the return is tried again 10 minutes later. This can be turned off.
+**Internet watcher and "On backup network":** when **Switch to next network when internet drops** is turned on, PowerGuard tries networks with signal in **My Networks** from top to bottom (for wired Ethernet connections, by temporarily raising IPv4 interface priority and restoring it automatically). Once internet works, PowerGuard **never returns automatically** to an earlier network when that network recovers, and never leaves a working network selected by the user. When internet runs on a non-first entry in **My Networks**, the window and notification area icon indicate **On backup network**. Internet reachability does not confirm mains power, and network switching never delays power checks.
 
 **Wi-Fi profiles:** PowerGuard never changes the Wi-Fi profiles saved in Windows; it only asks Windows to connect with one of them. It does not depend on the "Connect automatically" option of a profile.
 
-**Local network check:** the computer's own connection is checked before the devices are pinged. If every network adapter used to reach the connection points has been disabled, or is a Wi-Fi adapter whose radio has been turned off (Wi-Fi switch or airplane mode), this is treated as a deliberate action by the user and not as a power outage: the checks are suspended until the connection is turned on again. A Wi-Fi adapter that is on but no longer connected to a network still counts, because that is exactly what happens when the access point loses power. The check is skipped in test mode, so turning Wi-Fi off can be used to simulate an outage.
+**Local network check:** when no local network signal is usable (every relevant adapter is disabled or Wi-Fi radio is off), checks are suspended (`LocalNetworkOff`) unless the optional **Wake closed adapters** setting is turned on, or **Test mode** is enabled. Hardware radio switches cannot be overridden by software.
 
-**Startup protection:** after power returns, the computer may start before the modem. Protection therefore becomes active only when a device responds for the first time, or after a startup delay (default 120 seconds), whichever comes first. This prevents a shutdown loop and still covers a second outage shortly after startup. The same rule applies when the local network is turned on again and when the computer resumes from sleep.
+**Startup protection:** after power returns, the computer may start before the modem. Protection therefore becomes active only when a device confirms power for the first time, or after a startup delay (default `120 s`), whichever comes first. This prevents a shutdown loop and still covers a second outage shortly after startup. The same rule applies when the local network is turned on again and when the computer resumes from sleep.
 
 ## Supported setups
 
 | Setup | How to configure | Behaviour |
 |---|---|---|
-| Modem only (Wi-Fi or Ethernet) | One connection point | Works; a modem restart can cause a false alarm (a notice is shown on the Status tab) |
-| Modem + repeater with its own Wi-Fi network | Two Wi-Fi connection points, each with its saved profile | Switch-over to the repeater when the modem is off; return to the modem later |
-| Modem + access point on another cable | Connection points with "Ethernet" or "Automatic" | Pinged; Windows manages the connection |
-| Computer on Ethernet, separate Wi-Fi access point | Ethernet modem first, Wi-Fi access point second | If the modem stops responding, the computer connects to the access point over Wi-Fi |
-| Repeater with the same network name as the modem | One Wi-Fi connection point for the shared network name plus the repeater as "Automatic" | Windows roams between them; PowerGuard only pings |
-| Any of the above + witnesses | Add witness devices | More protection against false alarms |
+| Modem only (Wi-Fi or Ethernet) | One device in **My Devices** | Works; a modem restart can cause a false alarm (a notice is shown) |
+| Modem + repeater with its own or shared Wi-Fi network | Add both devices (use BSSID if they share the same SSID) | Either network reply or fresh Wi-Fi broadcast confirms mains power without switching networks |
+| Modem + wired device connected directly to the PC | Mark **Directly connected to this PC by cable** only when no UPS-backed switch sits in between | Link signal confirms power immediately without pinging |
+| Dependent devices (for example a camera powered or routed through the modem) | Set **Connected through** to the parent device | When the computer is on another network and the modem confirms power only over Wi-Fi, dependent devices appear as "currently unknown" rather than false failures |
+| Two internet connections (Wi-Fi + Wi-Fi, Wi-Fi + Ethernet, or two Ethernet) | Add both in priority order under **My Networks** | Optionally switches to the backup with working internet and shows **On backup network** without interrupting power monitoring |
 
-A backup connection point is only useful if it keeps working while the primary is off: it must be powered separately (not from the modem's USB port), and it must keep broadcasting its own Wi-Fi network without the modem.
+A backup device or internet link is only useful during a power cut if it keeps working while the primary is off: it must be powered separately (not from a modem's USB port) and not plugged into the UPS.
 
-**Which IP address to enter for a connection point:**
+**Which IP address to enter for a device:**
 
-- **Repeater or access point:** the address that the primary modem gave it, as shown in the DHCP client list of the modem, not the address on its label (that address is only for the first setup). Reserve the address on the modem (DHCP reservation), or set a fixed address on the device itself.
-- **Separate modem with its own network:** its own LAN address. Its network must use a different address range from the primary (for example `192.168.0.x` and `192.168.1.x`). While the computer is on the other network, this modem cannot be reached and appears as "not responding", which is expected; it is pinged after the computer has switched to it. While on the backup network, the computer has a different IP address, and witnesses on the primary network cannot be reached.
+- **Repeater or access point:** the address that the primary modem gave it, as shown in the DHCP client list of the modem, not the address on its setup label. Reserve the address on the modem (DHCP reservation), or set a fixed address on the device itself.
+- **Separate modem with its own network:** its own LAN address. Its network must use a different address range from the primary (for example `192.168.0.x` and `192.168.1.x`). While the computer is on the other network, network replies on the unreached subnet cannot confirm power; fresh Wi-Fi broadcasts can still confirm it.
 
 ## Features
 
 - A Windows service under the LocalSystem account does all the watching and the shutdown: no sign-in is needed for protection, and the service is restarted automatically if it fails.
-- An application in the notification area of every signed-in user shows the state with its icon and hosts the manager window and the warnings. The service does not depend on it; when a warning is due and the application is not running, the service starts it in the active session.
-- Any number of connection points over Wi-Fi and/or Ethernet, with automatic Wi-Fi switch-over and return to the primary.
-- Any number of witness devices, including none.
-- Full-screen warning with a countdown, a false-alarm pause of adjustable length, "I will shut down myself" and a "shut down now" button.
-- Manager window with three tabs:
-  - **Status:** protection state, current Wi-Fi network, each monitored device, active pause, mode, last update of the watcher. Pause or resume checks; test the warning window without shutting down.
-  - **Log:** the full event history, refreshed automatically.
-  - **Settings:** every setting with a short explanation, editors for connection points and witnesses with an instant ping test, and checks that the timings fit within the UPS runtime.
-- Event log with a fixed ID for every event type.
-- Test mode: the full flow runs, but the computer is not shut down.
-- Settings apply without restarting anything.
+- Independent **Power watcher** and **Internet watcher** loops that can each be turned on, paused or turned off separately, plus one-click master controls to pause or turn off both.
+- Multi-signal power detection per device (`Ping`, fresh Wi-Fi broadcast with BSSID support, and user-confirmed direct cable) plus optional temporary waking of closed adapters with crash recovery.
+- An application in the notification area of every signed-in user shows the state with distinct icon shapes and hosts the manager window and the warnings. When the computer is on a backup internet network, both the window and tray icon show **On backup network**.
+- Guided 3-step first-run setup wizard with live **Try now** checks.
+- Manager window with five tabs (**Home**, **My Devices**, **My Networks**, **History**, and **Settings** with collapsible **Advanced**) and a manually triggered GitHub Releases update checker with SHA-256 verification.
+- Event log with a fixed ID for every event type (`PG1001`–`PG2201`), test mode, lossless 1.0 settings migration (`config.v1.bak.json`), and instant configuration reloads.
 - Multilingual user interface (English and Turkish included). The language follows the system language when a language file exists for it, otherwise English.
-- Written in C# for .NET Framework 4.8 (WPF) with the Windows Native Wifi API: no third-party libraries, and no network access other than ICMP ping on the local network.
+- Written in C# for .NET Framework 4.8 (WPF) with Windows Native Wifi, IP Helper, SetupAPI, and Radio Management APIs: no third-party runtime libraries. Network traffic is limited to local network ICMP pings, configured external IP address probes while the internet watcher is enabled, and optional HTTPS requests to GitHub Releases only when the user manually clicks **Check for updates**.
 
 ## Requirements
 
@@ -110,66 +101,65 @@ The setup:
 - starts the application in the notification area at every sign-in,
 - adds a **TSN PowerGuard** shortcut to the Start menu and, if selected, to the desktop.
 
-On first start the default gateway is added as the first connection point. Running a newer setup updates the program files and keeps the existing settings.
+On first start, the default gateway is pre-populated and the 3-step setup wizard helps select mains-powered devices and internet networks without typing. Version 1.0 `config.json` files are backed up to `config.v1.bak.json` and migrated without data loss. Running a newer setup updates the program files and keeps existing settings.
 
 ## First steps
 
-1. Connect once in Windows to every Wi-Fi network you want to use as a connection point (for example the modem's network and the repeater's network), so that Windows saves a profile for each.
-2. Give every connection point and witness a fixed IP address (DHCP reservation on the router).
-3. Open **TSN PowerGuard** from the Start menu or from its icon in the notification area.
-4. In **Settings**, turn on **Test mode**.
-5. Under **Connection points**, check the first entry (the modem), set its connection type and, for Wi-Fi, select its profile. Add the backup connection points and use **Move up / Move down** to put them in order. Test each one with **Ping selected**.
-6. Add witness devices if you have any and test them.
-7. Enter your UPS runtime and select **Save**. If the timings do not fit, a warning is shown.
-8. On the **Status** tab, select **Test the warning window**.
-9. Unplug the modem and watch the Status and Log tabs: with a backup Wi-Fi connection point, the computer should switch to it and no warning should appear. Plug the modem back in and check that the computer returns to it after the return delay.
-10. In test mode, turn Wi-Fi off (or unplug every connection point) for about three minutes: the warning should appear, but no shutdown.
-11. When everything behaves as expected, turn off **Test mode** and save.
+1. Connect once in Windows to every Wi-Fi network you want to include under **My Networks**, so Windows saves a profile for each.
+2. Give pinged devices a fixed IP address (DHCP reservation on the router), or enable **Check Wi-Fi broadcast** on routers/repeaters so mains power is still confirmed when the computer switches to another network.
+3. Open **TSN PowerGuard** from the Start menu or from its icon in the notification area and walk through the setup wizard (or review **Home** → **My Devices** / **My Networks** / **Settings**).
+4. In **Settings**, turn on **Test mode** and enter your UPS battery runtime in minutes.
+5. On **Home**, select **Test the warning window**.
+6. Under **My Devices**, select each device and click **Test now**. Confirm that turning off a monitored device in **Test mode** shows the outage warning after a full check completes without shutting down.
+7. When everything behaves as expected, turn off **Test mode** and save.
 
 A final check with real power: unplug the UPS from the wall and confirm that the computer shuts down within the expected time.
 
-**Remote desktop:** a Wi-Fi switch-over drops remote desktop connections for a few seconds. They can be reconnected once the computer is on the new network.
+**Remote desktop:** switching networks drops remote desktop connections for a few seconds until the new network connects.
 
-## Witness devices
+## Witness and dependent devices
 
-A witness is any device on the local network that is plugged into mains power and not into the UPS, for example a network camera or a smart plug. Witnesses add protection against false alarms.
+Every mains-powered device belongs under **My Devices**. Any positive signal confirms power is on.
 
-- **Fixed address:** give every witness a fixed IP address (DHCP reservation on the router). Otherwise its address may change and it will appear as "not responding".
-- **Independent of the modem:** a witness should preferably not depend on the modem in any way. It should be connected to the network through another device (for example a repeater or a switch) rather than directly to the modem, and it should not be powered from the modem (for example from its USB port).
-- **Reachable:** the computer must be able to reach the witness while the modem is off, usually through a backup connection point.
-- **Battery-powered devices:** devices with their own battery stay on during an outage and are not suitable as witnesses.
+- **Fixed address:** give pinged devices a fixed IP address (DHCP reservation on the router). Otherwise their address may change and they will stop responding.
+- **Connected through:** if a device (for example an IP camera) is plugged into or powered through the modem, select that modem in **Connected through**. That way it is not counted as an independent backup when the modem cannot be reached.
+- **Direct wired cable:** only select **Directly connected to this PC by cable** if the Ethernet cable goes straight to that mains-powered device with no UPS-backed switch in between.
+- **Battery-powered or sleeping devices:** devices with their own battery or sleep mode stay reachable or drop inconsistently and should not be selected.
 
 ## Settings
 
 | Setting | Key | Default | Description |
 |---|---|---|---|
 | Language | `Language` | Automatic | Interface and log language |
-| Protection on | `Enabled` | On | Turns all checks on or off |
-| Test mode | `TestMode` | Off | Shows the warning but never shuts down; skips the local network check |
-| Polling interval | `PollSeconds` | 10 s | How often the devices are checked |
-| Ping timeout | `PingTimeoutMs` | 1000 ms | Longest wait for one ping reply |
-| Outage threshold | `OutageSeconds` | 90 s | No response for this long starts the warning |
-| Warning time | `WarningSeconds` | 60 s | Time from the warning to the shutdown |
-| Force programs to close | `ForceCloseApplications` | On | Programs that block the shutdown are closed by force; when off, Windows waits for them |
-| Reminder after closing | `ManualReminderSeconds` | 120 s | After "I will shut down myself": the full warning returns this long after the small window is closed, if the outage continues |
-| Shut down at the UPS limit | `ForceShutdownAtUpsLimit` | Off | After "I will shut down myself": shut down anyway shortly before the UPS runtime is used up, after a final warning that can be stopped |
-| UPS limit margin | `UpsLimitMarginSeconds` | 60 s | The shutdown at the UPS limit takes place this long before the UPS runtime is used up |
-| Switch-over delay | `FailoverSeconds` | 15 s | No response for this long starts the Wi-Fi switch-over |
-| Connection timeout | `ConnectTimeoutSeconds` | 20 s | Longest wait for one Wi-Fi connection point to connect and respond |
-| Return to the primary | `FailbackEnabled` | On | Reconnect to the primary Wi-Fi connection point when it is back |
-| Return delay | `FailbackStableSeconds` | 60 s | How long the primary must stay in range before the return |
-| Startup delay | `ArmAfterSeconds` | 120 s | Longest wait after startup (or after the local network is turned on again) before protection becomes active |
-| UPS runtime | `UpsRuntimeSeconds` | 300 s | Used to check that the timings fit and to time the shutdown at the UPS limit |
-| Default pause | `DefaultSuppressMinutes` | 60 min | Suggested pause length for a false alarm |
-| Warning sound | `BeepEnabled` | On | Short beeps at normal volume during the warning |
-| Beep interval | `BeepIntervalSeconds` | 5 s | Time between beeps |
-| Log size limit | `LogMaxKB` | 1024 KB | The log is kept as `log.old.txt` and a new one is started when exceeded |
-| Connection points | `Uplinks` | Default gateway | Name, IP address, connection type, Wi-Fi profile and on/off, in priority order |
-| Witness devices | `Witnesses` | None | Name, IP address and on/off for each witness |
+| Setup wizard done | `WizardCompleted` | Off | Marks whether initial setup has been completed |
+| Power watcher on | `PowerWatcherEnabled` | On | Turns power outage detection and automatic shutdown on or off |
+| Internet watcher on | `InternetWatcherEnabled` | On | Watches external internet connectivity independently |
+| Switch on internet loss | `InternetSwitchEnabled` | Off | When off, notifies only; when on, tries networks in **My Networks** in order |
+| Test mode | `TestMode` | Off | Runs all checks and warnings without shutting the computer down |
+| Timing preset | `TimingPreset` | Balanced | `Fast` (45/30 s), `Balanced` (90/60 s), `Cautious` (150/60 s), or `Custom` |
+| Wait before warning | `OutageSeconds` | 90 s | Wait with no power signal (after a full check completes) before warning |
+| Warning countdown | `WarningSeconds` | 60 s | Countdown from the warning to shutdown |
+| Polling interval | `PollSeconds` | 10 s | How often devices and internet connectivity are checked |
+| Ping timeout | `PingTimeoutMs` | 1000 ms | Longest wait for one ICMP reply |
+| Wake closed adapters | `WakeClosedAdapters` | Off | Temporarily opens off Wi-Fi radios or disabled adapters when no signal is found |
+| Restore woken adapters | `RestoreWokenAdapters` | On | Returns temporarily opened connections to their off state once done |
+| Wake check interval | `WakeCheckIntervalSeconds` | 60 s | Interval for waking closed connections when no signal is present |
+| Force programs to close | `ForceCloseApplications` | On | Forces blocking programs to close during shutdown |
+| Reminder after closing | `ManualReminderSeconds` | 120 s | Delay before repeating full warning if the small window was closed |
+| Shut down at the UPS limit | `ForceShutdownAtUpsLimit` | Off | Forces shutdown near the end of UPS runtime after "I will shut down myself" |
+| UPS limit margin | `UpsLimitMarginSeconds` | 60 s | Seconds before the UPS runtime expires when the limit shutdown runs |
+| Connection timeout | `ConnectTimeoutSeconds` | 20 s | Longest wait when switching to a Wi-Fi network in **My Networks** |
+| Startup delay | `ArmAfterSeconds` | 120 s | Longest wait after startup, resume, or adapter enable before arming |
+| UPS runtime | `UpsRuntimeSeconds` | 300 s | UPS runtime (edited in minutes in Settings) |
+| Default pause | `DefaultSuppressMinutes` | 60 min | Default pause duration |
+| Warning sound | `BeepEnabled` | On | Short beeps during the outage warning |
+| Beep interval | `BeepIntervalSeconds` | 5 s | Time between warning beeps |
+| Log size limit | `LogMaxKB` | 1024 KB | Maximum `log.txt` size before rotating to `log.old.txt` |
+| Watched devices | `Devices` | Default gateway | Devices watched for mains power (`Ping`, `Wifi` + `Bssid`, `DirectCable`, `ConnectedToDeviceId`) |
+| Monitored networks | `Networks` | None | Priority-ordered Wi-Fi profiles and wired Ethernet adapters for the internet watcher |
+| External check addresses | `InternetProbeAddresses` | `1.1.1.1`, `8.8.8.8`, `9.9.9.9` | External IP addresses pinged by the internet watcher |
 
-Settings are stored in `%ProgramData%\TSN.PowerGuard\config.json`. They are changed on the Settings tab; the service checks them, writes the file and applies them at once.
-
-Settings are saved only when every IP address is valid and used only once, every Wi-Fi connection point has a profile, at least one connection point is enabled, and the UPS limit margin is shorter than the UPS runtime. A note is shown, and the settings are still saved, when only one connection point is configured, when trying the Wi-Fi connection points may take longer than the outage threshold, or when the timings do not fit within the UPS runtime.
+Settings are stored in `%ProgramData%\TSN.PowerGuard\config.json` (version 2 schema). When a 1.0 file is loaded, it is backed up to `config.v1.bak.json` and migrated automatically. Settings are applied within one check interval without restarting the service.
 
 ## Event log
 
@@ -221,6 +211,22 @@ The description is written in the language selected at that moment, so the file 
 | PG1047 | Computer resumed from sleep |
 | PG1048 | Shutdown could not be started |
 | PG1049 | Shutdown requested by the user |
+| PG2001 | Mains power confirmed via Wi-Fi broadcast while network probing was unavailable |
+| PG2002 | Wi-Fi scan access denied by Windows location permissions |
+| PG2003 | Temporarily turning on closed connection(s) to check for power signals |
+| PG2004 | Temporarily opened connection(s) restored to their off state |
+| PG2005 | Temporarily opened connection(s) kept open during outage suspicion |
+| PG2006 | Connection(s) left open from a previous run restored on startup |
+| PG2007 | No watched device is responding |
+| PG2101 | Internet access lost |
+| PG2102 | Internet access restored |
+| PG2103 | Trying next network in priority list |
+| PG2104 | Switched to a network with internet access |
+| PG2105 | Network connected but has no internet access |
+| PG2106 | No configured network has internet access; backing off |
+| PG2107 | Internet watcher paused |
+| PG2108 | Temporary wired network priority restored |
+| PG2201 | Settings from version 1.0 backed up and migrated to version 2.0 |
 
 ## Files
 
@@ -230,9 +236,9 @@ The description is written in the language selected at that moment, so the file 
 | `%ProgramFiles%\TSN PowerGuard\TSN.PowerGuard.exe` | The application (notification area icon, manager window, warnings) |
 | `%ProgramFiles%\TSN PowerGuard\TSN.PowerGuard.Core.dll` | Shared library |
 | `%ProgramFiles%\TSN PowerGuard\lang\` | Language files |
-| `%ProgramData%\TSN.PowerGuard\config.json` | Settings |
+| `%ProgramData%\TSN.PowerGuard\config.json` | Settings (version 2 schema; `config.v1.bak.json` backup if migrated) |
 | `%ProgramData%\TSN.PowerGuard\log.txt`, `log.old.txt` | Event log (local time, `yyyy-MM-dd HH:mm:ss`) |
-| `%ProgramData%\TSN.PowerGuard\state.json` | Active false-alarm pause, if any |
+| `%ProgramData%\TSN.PowerGuard\state.json` | Active pauses, temporary woken adapter state, and wired metric override state |
 
 The data folder can be read by every user and written only by the system and by administrators. The application talks to the service over a local named pipe that cannot be reached from the network. Every signed-in user can pause the checks, answer a warning and change the settings through the application.
 
@@ -278,8 +284,9 @@ For development, the service can be run in a console window with `TSN.PowerGuard
 - **Signed-out sessions:** if no user is signed in, the warning window cannot be shown; the shutdown still happens.
 - **Locked screen:** if the screen is locked, the window stays behind the lock screen; the beeps can still be heard.
 - **Short outages:** if power returns after the computer has shut down but before the UPS battery runs out, the computer stays off, because its power supply never lost power. The BIOS "restore on AC power loss" option does not help in this case. A scheduled BIOS wake-up (RTC alarm) can be used instead.
-- **Wired connections:** an unplugged network cable cannot be told apart from a switch or modem that has lost power; both look like a disconnected cable to Windows. An unplugged cable is therefore treated like a possible outage.
-- **Same network name:** when a repeater broadcasts the same Wi-Fi network name as the modem, PowerGuard cannot choose between them; Windows does.
+- **Wired connections:** an unplugged network cable cannot be told apart from a switch or modem that has lost power; both look like a disconnected cable to Windows. An Ethernet cable should only be marked as direct cable evidence when there is no UPS-powered switch between the device and the computer.
+- **Same network name:** devices sharing the same Wi-Fi SSID can be distinguished by setting the optional **BSSID** field in **My Devices**. When BSSID is left empty, any transmitter broadcasting that SSID counts.
+- **Windows 11 location permissions:** newer Windows 11 builds may require location access for Wi-Fi BSS queries depending on system policy; if denied, PowerGuard logs `PG2002` and relies on network replies and direct cable signals instead.
 - **Startup delay trade-off:** a shorter startup delay increases the risk that a computer which starts before the modem shuts itself down again. A longer delay increases the risk that protection is not yet active when a second outage follows soon after startup.
 
 ## License
