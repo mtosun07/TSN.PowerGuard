@@ -369,7 +369,7 @@ In PowerShell:
 ```powershell
 git clone https://github.com/mtosun07/TSN.PowerGuard.git
 cd TSN.PowerGuard
-git checkout v2.3.1
+git checkout v2.3.2
 dotnet build TSN.PowerGuard.sln -c Release
 dotnet test TSN.PowerGuard.sln -c Release --no-build
 & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\TSN.PowerGuard.iss
