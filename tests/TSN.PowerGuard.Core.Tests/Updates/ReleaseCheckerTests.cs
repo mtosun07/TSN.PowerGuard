@@ -58,5 +58,11 @@ namespace TSN.PowerGuard.Tests.Updates
                 Assert.IsFalse(ReleaseChecker.VerifyFileSha256(file, new string('0', 64)));
             }
         }
+        [TestMethod]
+        public void GetVersionTermsUri_PointsToTheTextOfTheReleaseTag()
+        {
+            Assert.AreEqual("https://github.com/mtosun07/TSN.PowerGuard/blob/v2.4.0/installer/VersionTerms.tr.txt", ReleaseChecker.GetVersionTermsUri(new Version(2, 4, 0, 7), true).AbsoluteUri);
+            Assert.AreEqual("https://github.com/mtosun07/TSN.PowerGuard/blob/v2.4.0/installer/VersionTerms.txt", ReleaseChecker.GetVersionTermsUri(new Version(2, 4, 0), false).AbsoluteUri);
+        }
     }
 }

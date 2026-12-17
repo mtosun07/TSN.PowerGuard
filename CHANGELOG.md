@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-12-17
+
+### Added
+
+- Before an update is downloaded from the **About** tab, a link to the terms of use of the new version (the text of its release tag, in the language of the program) is shown, and they must be accepted with a check box; the download button stays disabled until then.
+- A clear notice, at the top of the terms of use and of the README, that the program should not be used in critical systems.
+
+### Changed
+
+- For users who are not administrators, the **Open folder** button of the **History** tab, the button that opens the data folder and the update check in the **About** tab are hidden. The data folder could already only be read by them, and an update cannot be installed without administrator rights.
+- The terms of a version are complete on their own and are not changed later. The general terms still apply to every version in their current form; if they conflict, the LICENSE file prevails, then the terms of the version, then the general terms.
+- The general terms state that the program is not offered in the course of a commercial activity, and that liability which the law does not allow to be limited remains unaffected.
+- The privacy texts state which names and addresses are read (including Wi-Fi signal strength and the Wi-Fi networks saved on the computer), what is kept on the computer, who can read it, and which servers see the public IP address. The address sweep is described exactly: no new ping is started after 10 seconds.
+
 ## [2.2.1] - 2026-12-17
 
 ### Fixed

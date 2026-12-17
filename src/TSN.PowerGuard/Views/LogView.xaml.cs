@@ -94,6 +94,10 @@ namespace TSN.PowerGuard.Views
             }
         }
 
+        /// <summary>Hides the button that opens the data folder from a user who is not an administrator.</summary>
+        /// <param name="readOnly"><see langword="true"/> for a user who is not an administrator.</param>
+        public void SetReadOnly(bool readOnly) => _openFolderButton.Visibility = readOnly ? Visibility.Collapsed : Visibility.Visible;
+
         private static string GetLevelSymbol(string eventId)
         {
             switch (eventId)

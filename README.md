@@ -4,7 +4,9 @@ Safe automatic shutdown for Windows computers on a basic UPS that has no data co
 
 Many low-cost UPS units keep a computer running during a power cut but cannot tell Windows that mains power is gone, so the computer keeps running until the battery is empty and then loses power abruptly. TSN PowerGuard detects the outage indirectly over the local network and shuts the computer down cleanly while the battery still has charge.
 
-**Terms of use and privacy:** the [general terms of use](TERMS.md) ([Türkçe](TERMS.tr.md)) apply to every version in their current form; each version also has its own terms, shown by its setup ([current version](installer/VersionTerms.txt), [Türkçe](installer/VersionTerms.tr.txt)). The program collects no personal data and sends none anywhere; see [Privacy](#privacy).
+**Not for critical systems:** TSN PowerGuard should not be used where a power loss or an unexpected shutdown could cause injury, death or serious damage, such as medical devices, life support, industrial control or safety systems.
+
+**Terms of use and privacy:** each version has its own terms, shown by its setup ([current version](installer/VersionTerms.txt), [Türkçe](installer/VersionTerms.tr.txt)); the [general terms of use](TERMS.md) ([Türkçe](TERMS.tr.md)) apply to every version in their current form. The program sends no data to the developer; see [Privacy](#privacy).
 
 ## How it works
 
@@ -336,7 +338,7 @@ The service decides from the Windows account of each connection. An account in t
 | Pause outside a warning (power watcher, internet watcher or both) | Yes | No |
 | Confirm a device whose hardware has changed (**This is the right device**) | Yes | No |
 
-A refused request is logged as `PG2011` with the Windows session number. For other users, the manager window shows a notice, hides **Save** and the setup wizard, and offers pausing only to resume.
+A refused request is logged as `PG2011` with the Windows session number. For other users, the manager window shows a notice, hides **Save**, the setup wizard, the buttons that open the data folder and the update check, and offers pausing only to resume.
 
 Warnings can be answered by everyone on purpose: the person at the computer must be able to stop a shutdown that is a false alarm, or to shut down at once.
 
@@ -367,7 +369,7 @@ In PowerShell:
 ```powershell
 git clone https://github.com/mtosun07/TSN.PowerGuard.git
 cd TSN.PowerGuard
-git checkout v2.2.1
+git checkout v2.3.0
 dotnet build TSN.PowerGuard.sln -c Release
 dotnet test TSN.PowerGuard.sln -c Release --no-build
 & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\TSN.PowerGuard.iss
@@ -415,14 +417,18 @@ For development, the service can be run in a console window with `TSN.PowerGuard
 
 ## Privacy
 
-TSN PowerGuard does not collect personal data and does not send personal data or usage information to the developer or anyone else. There is no account, telemetry or advertising, and the developer runs no server for it. Settings and logs are kept only on this computer (`%ProgramData%\TSN.PowerGuard`). The program makes these connections:
+TSN PowerGuard sends no data to the developer. There is no account, telemetry or advertising, and the developer runs no server for it.
 
-- **Local network:** pings and Wi-Fi scans of the selected devices. When a watched device no longer answers at its address, the program looks for it on the local network: it pings every address of the computer's subnet once, **at most 254 addresses** (on a network larger than /24, only the /24 block of the computer's own address), 64 at a time with a 500 ms timeout, and stops after **at most 10 seconds**. Windows learns the hardware addresses of the devices that way, and the device is found again by its hardware address. While the device stays missing, the sweep is repeated after 5 and 15 minutes and then at most once an hour. The same sweep runs when devices are searched in the setup wizard or in **Add device**. To find a device's name, queries are sent to the devices themselves (mDNS, UPnP) and a name query is sent to the modem. Whether the modem passes that query on to its own DNS server is outside the program's control.
-- **Internet check:** when on, pings to `1.1.1.1`, `8.8.8.8` and `9.9.9.9` (changeable in Settings). They carry no user data; the receiving servers see only the public IP address of the connection.
-- **Updates:** only when **Check for updates** is clicked, a request is sent to GitHub; it includes the program name and version. GitHub's own privacy terms apply to that request.
+To work, the program reads the names, IP addresses and hardware (MAC) addresses of devices on the local network, the names, transmitter addresses (BSSID) and signal strength of every Wi-Fi network in range, and the names of the Wi-Fi networks saved on the computer. In some cases this can be personal data. The settings, the selected devices and networks, the learned hardware addresses of the watched devices (with the name and BSSID of the Wi-Fi network on which they were seen, or the adapter identifier of a wired connection) and the event log are kept only on this computer (`%ProgramData%\TSN.PowerGuard`); every user of the computer can read that folder, only administrators can change it. The uninstaller asks whether to delete the folder; a silent uninstall keeps it. Use the program only on networks that you own or are authorised to scan.
+
+The program makes these connections:
+
+- **Local network:** the selected devices are pinged and the Wi-Fi broadcasts in range are scanned. When a watched device whose hardware address has been learned no longer answers at its address, the program looks for it on the local network: it pings every address of the computer's subnet once, **at most 254 addresses** (on a network larger than /24, only the /24 block of the computer's own address), 64 at a time with a 500 ms timeout; no new ping is started after **10 seconds**. Windows learns the hardware addresses of the devices that way, and the device is found again by its hardware address. While the device stays missing, the sweep is repeated after 5 and 15 minutes and then at most once an hour. The same sweep runs when devices are searched in the setup wizard or in **Add device**. To find a device's name, queries are sent to the devices themselves (mDNS, UPnP) and a name query is sent to the modem; Windows is asked as well, but only when every DNS server it uses is on the local network. Whether the modem passes a query on to its own DNS server is outside the program's control.
+- **Internet check:** when on, pings to `1.1.1.1` (Cloudflare), `8.8.8.8` (Google) and `9.9.9.9` (Quad9), changeable in Settings. These servers see the public IP address of the connection; no other user information is sent.
+- **Updates:** GitHub is contacted only when **Check for updates**, or the download button that follows it, is clicked; the setup file is downloaded from GitHub's servers. GitHub sees the public IP address of the connection, the program name and the version; GitHub's own privacy terms apply. The links in the **About** tab open in the web browser.
 
 ## License
 
 [MIT](LICENSE). Copyright (c) 2026 Mustafa Tosun.
 
-The [general terms of use](TERMS.md) ([Türkçe](TERMS.tr.md)) explain how the program is offered and list known risks; they apply to every version in their current form, and checking the current text is the responsibility of the user. Each version adds its own terms, which the setup shows for acceptance and installs as `TERMS.txt` ([current version](installer/VersionTerms.txt), [Türkçe](installer/VersionTerms.tr.txt)); they list the connections that version makes. If the two conflict, the general terms prevail. They do not limit any right that the license grants; if they conflict, the [LICENSE](LICENSE) file prevails.
+Each version has its own terms, which the setup shows for acceptance and installs as `TERMS.txt` ([current version](installer/VersionTerms.txt), [Türkçe](installer/VersionTerms.tr.txt)); they list the known risks and the connections of that version and are not changed later. Before an update is installed from the **About** tab, the terms of the new version are linked and must be accepted. The [general terms of use](TERMS.md) ([Türkçe](TERMS.tr.md)) describe the principles shared by every version; they apply to every version in their current form, and checking the current text is the responsibility of the user. None of these texts limits a right that the license grants. If they conflict, the [LICENSE](LICENSE) file prevails, then the terms of the version, then the general terms.

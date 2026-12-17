@@ -1,4 +1,4 @@
-{
+﻿{
   "_language": "English",
   "app.name": "TSN PowerGuard",
   "label.minutes": "minutes",
@@ -123,7 +123,7 @@
   "about.licenseBtn": "License text",
   "about.issuesBtn": "Report a problem",
   "about.privacyTitle": "Privacy",
-  "about.privacyText": "No personal data is collected or sent anywhere; settings and logs stay on this computer. On the local network, the watched devices are pinged; to find a device whose address has changed, up to 254 local addresses are pinged once, for at most 10 seconds. The internet is used only to check that the connection works (pings to addresses such as 1.1.1.1) and, when requested, to look for updates.",
+  "about.privacyText": "No data is sent to the developer. The names, IP and MAC addresses of devices on the local network and the names and signal strength of the Wi-Fi networks in range are read; what is needed is kept, with settings and logs, only on this computer. To find a device whose address has changed, up to 254 local addresses are pinged once; no new ping is started after 10 seconds. The internet is used only to check the connection (pings to addresses such as 1.1.1.1) and, when requested, to look for updates; those servers see the public IP address.",
   "about.privacyDetails": "Details",
   "about.openDataFolder": "Open settings and log folder",
   "about.copyInfo": "Copy details",
@@ -423,6 +423,8 @@
   "settings.checkUpdatesBtn": "Check for updates",
   "settings.installUpdateBtn": "Download and install v{0}",
   "settings.viewReleaseLink": "Open release page",
+  "settings.updateTermsLink": "Terms of use of v{0}",
+  "settings.updateTermsAccept": "I have read and accept the terms of use of v{0}.",
   "settings.updateChecking": "Checking GitHub Releases...",
   "settings.updateUpToDate": "You are using the latest version ({0}).",
   "settings.updateAvailable": "New version available: v{0} ({1}).",
@@ -435,7 +437,7 @@
   "wizard.windowTitle": "TSN PowerGuard Setup Wizard",
   "wizard.step1Title": "Step 1 of 3: Choose the devices that turn off in a power cut",
   "wizard.step1Help": "Choose the modem and, if you have them, other devices that are plugged into the wall socket. Two independent devices are safer than one.",
-  "wizard.privacyNote": "No personal data is collected or sent anywhere. Devices are searched for only on the local network, by pinging up to 254 local addresses once; settings stay on this computer.",
+  "wizard.privacyNote": "No data is sent to the developer. Devices are searched for only on the local network, by pinging up to 254 local addresses once; the names and addresses that are selected are kept only on this computer.",
   "wizard.step2Title": "Step 2 of 3: Choose the networks and the UPS runtime",
   "wizard.step2Help": "Set how long your UPS lasts and what should happen when the internet fails.",
   "wizard.networksLabel": "Networks that may be used when the internet fails:",

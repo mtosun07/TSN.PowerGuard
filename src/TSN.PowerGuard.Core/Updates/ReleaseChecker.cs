@@ -22,6 +22,9 @@ namespace TSN.PowerGuard.Updates
         private const string _sha256Prefix = "sha256:";
         private const string _setupSuffix = "-Setup.exe";
         private const int _sha256HexLength = 64;
+        private const string _versionTermsFormat = "https://github.com/mtosun07/TSN.PowerGuard/blob/v{0}/installer/{1}";
+        private const string _englishTermsFile = "VersionTerms.txt";
+        private const string _turkishTermsFile = "VersionTerms.tr.txt";
 
 
 
@@ -141,5 +144,14 @@ namespace TSN.PowerGuard.Updates
         /// <returns>The <c>Major.Minor.Build</c> text.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="version"/> is <see langword="null"/>.</exception>
         public static string FormatVersion(Version version) => version == null ? throw new ArgumentNullException(nameof(version)) : string.Format(CultureInfo.InvariantCulture, "{0}.{1}.{2}", Math.Max(0, version.Major), Math.Max(0, version.Minor), Math.Max(0, version.Build));
+        /// <summary>
+        /// Gets the address of the terms of use of a version, as they were published with its release tag, so that the
+        /// text cannot change after the user has read it.
+        /// </summary>
+        /// <param name="version">The version whose terms are shown.</param>
+        /// <param name="isTurkish"><see langword="true"/> for the Turkish text; otherwise the English text.</param>
+        /// <returns>The address of the text in the repository.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="version"/> is <see langword="null"/>.</exception>
+        public static Uri GetVersionTermsUri(Version version, bool isTurkish) => new Uri(string.Format(CultureInfo.InvariantCulture, _versionTermsFormat, FormatVersion(version), isTurkish ? _turkishTermsFile : _englishTermsFile));
     }
 }

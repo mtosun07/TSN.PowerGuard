@@ -53,22 +53,28 @@
                 </StackPanel>
             </Border>
 
-            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+            <Border x:Name="_updatesCard" Style="{StaticResource Card}" Margin="0,14,0,0">
                 <StackPanel>
                     <TextBlock Style="{StaticResource SectionTitle}" Text="{l:Text settings.updatesLabel}" />
                     <WrapPanel VerticalAlignment="Center">
                         <Button x:Name="_checkUpdatesButton" Content="{l:Text settings.checkUpdatesBtn}" Click="OnCheckUpdatesClick" Margin="0,4,8,4" />
-                        <Button x:Name="_installUpdateButton" Style="{StaticResource AccentButton}" Click="OnInstallUpdateClick" Margin="0,4,8,4" Visibility="Collapsed" />
                         <Button x:Name="_releasePageButton" Content="{l:Text settings.viewReleaseLink}" Click="OnOpenReleasePageClick" Margin="0,4,0,4" Visibility="Collapsed" />
                     </WrapPanel>
                     <TextBlock x:Name="_updateStatusText" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
+                    <StackPanel x:Name="_updateTermsPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                        <TextBlock TextWrapping="Wrap"><Hyperlink x:Name="_updateTermsLink" RequestNavigate="OnLinkNavigate"><Run x:Name="_updateTermsLinkText" /></Hyperlink></TextBlock>
+                        <CheckBox x:Name="_updateTermsAccepted" Checked="OnUpdateTermsChanged" Unchecked="OnUpdateTermsChanged" Margin="0,6,0,0"><TextBlock x:Name="_updateTermsAcceptText" TextWrapping="Wrap" /></CheckBox>
+                        <WrapPanel>
+                            <Button x:Name="_installUpdateButton" Style="{StaticResource AccentButton}" Click="OnInstallUpdateClick" Margin="0,8,0,4" />
+                        </WrapPanel>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
             <Border Style="{StaticResource Card}" Margin="0,14,0,0">
                 <StackPanel>
                     <WrapPanel>
-                        <Button Content="{l:Text about.openDataFolder}" Click="OnOpenDataFolderClick" Margin="0,4,8,4" />
+                        <Button x:Name="_openDataFolderButton" Content="{l:Text about.openDataFolder}" Click="OnOpenDataFolderClick" Margin="0,4,8,4" />
                         <Button Content="{l:Text about.copyInfo}" Click="OnCopyInfoClick" Margin="0,4,0,4" />
                     </WrapPanel>
                     <TextBlock Style="{StaticResource HelpText}" Text="{l:Text about.copyInfoHelp}" Margin="0,4,0,0" />

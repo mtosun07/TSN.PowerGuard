@@ -25,7 +25,8 @@ namespace TSN.PowerGuard.Views
             _homeTab.Content = _home;
             _devicesTab.Content = _devices;
             _networksTab.Content = _networks;
-            _logTab.Content = new LogView(session);
+            _log = new LogView(session);
+            _logTab.Content = _log;
             _settingsTab.Content = _settings;
             _aboutTab.Content = _about;
             _currentTab = _homeTab;
@@ -43,6 +44,7 @@ namespace TSN.PowerGuard.Views
         private readonly HomeView _home;
         private readonly DevicesView _devices;
         private readonly NetworksView _networks;
+        private readonly LogView _log;
         private readonly SettingsView _settings;
         private readonly AboutView _about;
         private TabItem _currentTab;
@@ -141,6 +143,8 @@ namespace TSN.PowerGuard.Views
             _devices.SetReadOnly(readOnly);
             _networks.SetReadOnly(readOnly);
             _settings.SetReadOnly(readOnly);
+            _log.SetReadOnly(readOnly);
+            _about.SetReadOnly(readOnly);
         }
         private void OnSettingsChanged(object sender, EventArgs e) => ApplyAccess();
         private void OnSourceInitialized(object sender, EventArgs e)

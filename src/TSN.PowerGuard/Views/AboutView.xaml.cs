@@ -65,7 +65,7 @@ namespace TSN.PowerGuard.Views
         {
             var status = _session.Status;
             var outageActive = status != null && (status.Alert != AlertKind.None || status.DownSince.HasValue);
-            _installUpdateButton.IsEnabled = _pendingRelease != null && !outageActive;
+            _installUpdateButton.IsEnabled = _pendingRelease != null && !outageActive && _updateTermsAccepted.IsChecked == true;
             if (_pendingRelease != null && outageActive)
                 ShowUpdateStatus("▲ " + _session.Translator["settings.updateBlockedOutage"], _attentionBrush);
         }
@@ -96,11 +96,13 @@ namespace TSN.PowerGuard.Views
             Open(e.Uri.AbsoluteUri);
             e.Handled = true;
         }
+        private bool IsTurkish() => _session.Translator.LanguageCode.StartsWith(_turkishCode, StringComparison.OrdinalIgnoreCase);
         private void OnTermsClick(object sender, RoutedEventArgs e)
         {
-            var isTurkish = _session.Translator.LanguageCode.StartsWith(_turkishCode, StringComparison.OrdinalIgnoreCase);
+            var isTurkish = IsTurkish();
             OpenInstalledOrOnline(isTurkish ? "TERMS.tr.txt" : "TERMS.txt", isTurkish ? "TERMS.tr.md" : "TERMS.md");
         }
+        private void OnUpdateTermsChanged(object sender, RoutedEventArgs e) => UpdateInstallButtonAvailability();
         private void OnLicenseClick(object sender, RoutedEventArgs e) => OpenInstalledOrOnline("LICENSE.txt", "LICENSE");
         private void OnIssuesClick(object sender, RoutedEventArgs e) => Open(_repositoryAddress + "/issues");
         private void OnOpenDataFolderClick(object sender, RoutedEventArgs e)
@@ -135,7 +137,8 @@ namespace TSN.PowerGuard.Views
             var token = _updateCancellation.Token;
             var translator = _session.Translator;
             _checkUpdatesButton.IsEnabled = false;
-            _installUpdateButton.Visibility = Visibility.Collapsed;
+            _updateTermsPanel.Visibility = Visibility.Collapsed;
+            _updateTermsAccepted.IsChecked = false;
             _releasePageButton.Visibility = Visibility.Collapsed;
             _pendingRelease = null;
             ShowUpdateStatus(translator["settings.updateChecking"], _attentionBrush);
@@ -155,7 +158,10 @@ namespace TSN.PowerGuard.Views
                     _pendingRelease = result.Release;
                     var versionText = ReleaseChecker.FormatVersion(result.Release.Version);
                     _installUpdateButton.Content = translator.Format("settings.installUpdateBtn", versionText);
-                    _installUpdateButton.Visibility = Visibility.Visible;
+                    _updateTermsLink.NavigateUri = ReleaseChecker.GetVersionTermsUri(result.Release.Version, IsTurkish());
+                    _updateTermsLinkText.Text = translator.Format("settings.updateTermsLink", versionText);
+                    _updateTermsAcceptText.Text = translator.Format("settings.updateTermsAccept", versionText);
+                    _updateTermsPanel.Visibility = Visibility.Visible;
                     if (result.Release.ReleasePageUri != null)
                         _releasePageButton.Visibility = Visibility.Visible;
                     ShowUpdateStatus("▲ " + translator.Format("settings.updateAvailable", versionText, result.Release.AssetName), _attentionBrush);
@@ -176,7 +182,7 @@ namespace TSN.PowerGuard.Views
         }
         private async void OnInstallUpdateClick(object sender, RoutedEventArgs e)
         {
-            if (_pendingRelease == null)
+            if (_pendingRelease == null || _updateTermsAccepted.IsChecked != true || !_session.CanChange)
                 return;
             var status = _session.Status;
             if (status != null && (status.Alert != AlertKind.None || status.DownSince.HasValue))
@@ -272,6 +278,19 @@ namespace TSN.PowerGuard.Views
                 return Convert.ToString(key?.GetValue(valueName), CultureInfo.InvariantCulture) ?? string.Empty;
         }
 
+        /// <summary>
+        /// Hides what only an administrator can use: the update check, because the setup needs administrator rights,
+        /// and the button that opens the data folder.
+        /// </summary>
+        /// <param name="readOnly"><see langword="true"/> for a user who is not an administrator.</param>
+        public void SetReadOnly(bool readOnly)
+        {
+            var visibility = readOnly ? Visibility.Collapsed : Visibility.Visible;
+            _updatesCard.Visibility = visibility;
+            _openDataFolderButton.Visibility = visibility;
+            if (readOnly)
+                _updateCancellation?.Cancel();
+        }
         public void Dispose()
         {
             _session.SettingsChanged -= OnSessionChanged;

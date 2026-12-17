@@ -1,26 +1,40 @@
-﻿TSN PowerGuard 2.2.1 Kullanım Koşulları
+﻿TSN PowerGuard 2.3.0 Kullanım Koşulları
 =======================================
 
-Bu metin 2.2.1 sürümünün kurulumunda gösterilir ve onunla birlikte kurulur.
+Bu metin, TSN PowerGuard ("Yazılım") 2.3.0 sürümünün koşullarıdır. Kurulumda kabul için gösterilir ve Yazılımla birlikte kurulur. "Geliştirici", LICENSE.txt dosyasında adı geçen telif hakkı sahibidir.
 
-1. Genel koşullar: TSN PowerGuard'ın ("Yazılım") genel kullanım koşulları, bu sürüm dâhil bütün sürümler için güncel hâliyle geçerlidir: https://github.com/mtosun07/TSN.PowerGuard/blob/main/TERMS.tr.md. Her zaman güncellenebilir; güncel metni denetlemek kullanıcının sorumluluğundadır. Bu metin, bu sürüm için geçerli olanları ekler. İkisi çelişirse genel koşullar geçerlidir.
+ÖNEMLİ: Yazılım; elektrik kesintisinin veya beklenmeyen bir kapanmanın yaralanmaya, ölüme ya da ciddi zarara yol açabileceği sistemlerde kullanılmamalıdır. Tıbbi cihazlar, yaşam desteği, endüstriyel denetim ve güvenlik sistemleri bunlara örnektir.
 
-2. Lisans: Yazılım MIT Lisansı ile sunulur (program klasöründe LICENSE.txt). Bu metin ve genel koşullar, lisansın tanıdığı hiçbir hakkı daraltmaz; çelişki olursa lisans geçerlidir.
+1. Lisans, genel koşullar ve öncelik: Yazılım MIT Lisansı ile ücretsiz sunulur (program klasöründe LICENSE.txt). Bu metin, lisansın tanıdığı hiçbir hakkı daraltmaz; çelişki olursa lisans geçerlidir. Yazılımın genel kullanım koşulları, bu sürüm dâhil bütün sürümler için güncel hâliyle geçerlidir: https://github.com/mtosun07/TSN.PowerGuard/blob/main/TERMS.tr.md. Genel koşullar her zaman güncellenebilir; güncel metni denetlemek kullanıcının sorumluluğundadır. Bu metin bu sürümle birlikte verilir ve sonradan değiştirilmez. Genel koşullarla çelişki olursa bu metin geçerlidir.
 
-3. Garanti ve sorumluluk yok: Yazılım "olduğu gibi", hiçbir garanti verilmeden sunulur. Yürürlükteki hukukun izin verdiği en geniş ölçüde, Yazılımın kullanılmasından veya kullanılamamasından doğan hiçbir zarar, kayıp veya talepten geliştirici sorumlu tutulamaz.
+2. Garanti ve sorumluluk: Yazılım "olduğu gibi", hiçbir garanti verilmeden sunulur. Yürürlükteki hukukun izin verdiği en geniş ölçüde, geliştirici ve katkıda bulunanlar, Yazılımın kullanılmasından veya kullanılamamasından doğan zarar, kayıp ve taleplerden sorumlu değildir. Hukukun sınırlandırılmasına izin vermediği sorumluluk ve haklar saklıdır; kasıt ve ağır kusurdan doğan sorumluluk ile tüketicinin emredici hakları bunlara örnektir.
 
-4. Bu sürümün bilinen riskleri: Bunlarla sınırlı olmamak üzere:
+3. Bu sürümün bilinen riskleri: Bunlarla sınırlı olmamak üzere:
    - Yanlış alarm veya kaçırılan kesinti; örneğin izlenen bir cihaz UPS'e takılıysa ya da ağ düzeni değiştiyse.
    - Kapatma sırasında, kapanmayı engelleyen programlar varsayılan olarak zorla kapatılır; bu programlardaki kaydedilmemiş veriler kaybolur. Hazırda bekletme seçili olup başlatılamazsa bilgisayar kapatılır.
-   - Girilen UPS süresi bir tahmindir. Kapatma, hazırda bekletme ise daha da çok, geç kalabilir.
+   - Girilen UPS süresi bir tahmindir; akü yaşlandıkça kısalır. Kapatma, hazırda bekletme ise daha da çok, geç kalabilir.
    - Koruma duraklatıldığında (en çok bir hafta) veya kapatıldığında kesintiye karşı işlem yapılmaz.
-   - Yazılım, elektrik kesintisinin veya beklenmeyen bir kapanmanın yaralanmaya ya da ciddi zarara yol açabileceği sistemler için tasarlanmamıştır.
+   - Windows, ağ cihazları veya bunların ayarları değişirse davranış etkilenebilir.
 
    Yazılıma güvenmeden önce deneme modu kullanılmalı ve UPS prizden çekilerek gerçek bir deneme yapılmalıdır.
 
-5. Bu sürümde gizlilik: Yazılım kişisel veri toplamaz; geliştiriciye veya başka birine kişisel veri ya da kullanım bilgisi göndermez. Hesap, telemetri ve reklam yoktur; geliştiriciye ait bir sunucu yoktur. Ayarlar ve günlükler yalnızca bu bilgisayarda (%ProgramData%\TSN.PowerGuard) tutulur. Bu sürümün kurduğu bağlantılar şunlardır:
-   - Yerel ağ: seçilen cihazlara ping ve Wi-Fi taraması. İzlenen bir cihaz adresinde yanıt vermediğinde ve kurulum sihirbazında veya "Cihaz ekle"de cihaz arandığında, cihazın donanım adresinden yeniden bulunabilmesi için yerel alt ağdaki her adrese bir kez ping atılır: en çok 254 adres, aynı anda 64, en çok 10 saniye. Cihaz adı aranırken cihazların kendisine (mDNS, UPnP) ve modeme ad sorusu gönderilir. Modemin bu soruyu kendi DNS sunucusuna iletmesi Yazılımın denetiminde değildir.
-   - İnternet denetimi: açıksa 1.1.1.1, 8.8.8.8 ve 9.9.9.9 adreslerine ping (Ayarlar'dan değiştirilebilir). Bu istekler kullanıcı verisi taşımaz; karşı taraf yalnızca bağlantının genel IP adresini görür.
-   - Güncelleme: yalnızca "Güncellemeleri denetle" düğmesine basılınca GitHub'a istek gönderilir; istekte program adı ve sürümü bulunur. Bu istek için GitHub'ın kendi gizlilik koşulları geçerlidir.
+4. Bu sürümde gizlilik: Yazılım geliştiriciye hiçbir veri göndermez. Hesap, telemetri ve reklam yoktur; geliştiriciye ait bir sunucu yoktur.
+
+   Okunan bilgiler (bazı durumlarda kişisel veri sayılabilir):
+   - Yerel ağdaki cihazların IP adresi, donanım (MAC) adresi ve varsa adı.
+   - Çevrede görünen bütün Wi-Fi ağlarının adı, verici adresi (BSSID) ve sinyal gücü; komşu ağlar da görünür.
+   - Bu bilgisayarda kayıtlı Wi-Fi ağlarının adları.
+
+   Saklanan bilgiler: ayarlar, seçilen cihazların ve ağların adları ve adresleri, izlenen cihazların öğrenilen donanım adresleri ile bunların görüldüğü Wi-Fi ağının adı ve verici adresi (kablolu bağlantıda ağ bağdaştırıcısının kimliği), olay günlüğü. Bunlar yalnızca bu bilgisayarda, %ProgramData%\TSN.PowerGuard klasöründe tutulur. Klasörü bu bilgisayarın bütün kullanıcıları okuyabilir, yalnızca yöneticiler değiştirebilir. Program kaldırılırken klasörün silinip silinmeyeceği sorulur; sessiz kaldırmada klasör kalır.
+
+   Bu sürümün kurduğu bağlantılar:
+   - Yerel ağ: seçilen cihazlara ping atılır ve çevredeki Wi-Fi yayınları taranır. Donanım adresi öğrenilmiş, izlenen bir cihaz adresinde yanıt vermediğinde ve kurulum sihirbazında veya "Cihaz ekle"de cihaz arandığında, yerel alt ağdaki her adrese bir kez ping atılır: en çok 254 adres, aynı anda 64; 10 saniyeden sonra yeni ping başlatılmaz. Cihaz bulunamazsa tarama 5 ve 15 dakika sonra, ardından en çok saatte bir yinelenir.
+   - Cihaz adları: cihazların kendisine (mDNS, UPnP) ve modeme ad sorusu gönderilir; Windows'a da sorulur, ancak yalnızca kullandığı bütün DNS sunucuları yerel ağdaysa. Modemin bir soruyu kendi DNS sunucusuna iletmesi Yazılımın denetiminde değildir.
+   - İnternet denetimi: açıksa 1.1.1.1 (Cloudflare), 8.8.8.8 (Google) ve 9.9.9.9 (Quad9) adreslerine ping atılır; adresler Ayarlar'dan değiştirilebilir. Bu sunucular bağlantının genel IP adresini görür; başka bir kullanıcı bilgisi gönderilmez.
+   - Güncelleme: yalnızca "Güncellemeleri denetle" düğmesine veya ardından çıkan indirme düğmesine basılınca GitHub'a bağlanılır; kurulum dosyası GitHub'ın sunucularından indirilir. GitHub bağlantının genel IP adresini, program adını ve sürümünü görür; GitHub'ın kendi gizlilik koşulları geçerlidir. Hakkında sekmesindeki bağlantılar web tarayıcısında açılır.
+
+   Yazılım yalnızca kullanıcının kendisine ait olan veya taramaya yetkili olduğu ağlarda kullanılmalıdır. Yazılımı işyerinde veya başkalarının cihazlarının bulunduğu bir ağda kullanan kişi ya da kuruluş, bu bilgilerin hukuka uygun işlenmesinden kendisi sorumludur.
+
+5. Bölünebilirlik: Bir maddenin geçersiz sayılması diğer maddeleri etkilemez.
 
 Soru ve sorun bildirimi: https://github.com/mtosun07/TSN.PowerGuard/issues

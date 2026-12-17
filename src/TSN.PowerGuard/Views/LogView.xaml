@@ -7,7 +7,7 @@
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
             <CheckBox x:Name="_autoRefresh" Content="{l:Text log.autoRefresh}" IsChecked="True" VerticalAlignment="Center" Margin="0,0,20,8" />
             <Button Content="{l:Text btn.refresh}" Click="OnRefreshClick" Margin="0,0,8,8" />
-            <Button Content="{l:Text btn.openFolder}" Click="OnOpenFolderClick" Margin="0,0,0,8" />
+            <Button x:Name="_openFolderButton" Content="{l:Text btn.openFolder}" Click="OnOpenFolderClick" Margin="0,0,0,8" />
         </WrapPanel>
         <Grid>
             <DataGrid x:Name="_grid" IsReadOnly="True" VerticalScrollBarVisibility="Auto">
