@@ -1,7 +1,7 @@
-﻿Terms of Use of TSN PowerGuard 2.2.0
+﻿Terms of Use of TSN PowerGuard 2.2.1
 ====================================
 
-This text is shown by the setup of version 2.2.0 and installed with it.
+This text is shown by the setup of version 2.2.1 and installed with it.
 
 1. General terms: The general terms of use of TSN PowerGuard ("the Software") apply to every version, including this one, in their current form: https://github.com/mtosun07/TSN.PowerGuard/blob/main/TERMS.md. They may be updated at any time; checking the current text is the responsibility of the user. This text adds what applies to this version. If the two conflict, the general terms prevail.
 

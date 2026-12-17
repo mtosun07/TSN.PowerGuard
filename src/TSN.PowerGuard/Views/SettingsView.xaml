@@ -4,7 +4,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:l="clr-namespace:TSN.PowerGuard">
     <DockPanel>
-        <Border DockPanel.Dock="Bottom" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="20,10,20,4">
+        <Border x:Name="_saveBar" DockPanel.Dock="Bottom" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="20,10,20,4">
             <StackPanel>
                 <TextBlock x:Name="_message" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
                 <WrapPanel>
@@ -16,7 +16,7 @@
         </Border>
 
         <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
-            <StackPanel Margin="20">
+            <StackPanel x:Name="_content" Margin="20">
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
                         <TextBlock Style="{StaticResource SectionTitle}" Text="{l:Text settings.upsSection}" />
@@ -90,7 +90,7 @@
                 </Border>
 
                 <Border Style="{StaticResource Card}" Margin="0,14,0,0" Padding="14,10">
-                    <Expander Header="{l:Text settings.advancedTitle}" IsExpanded="False">
+                    <Expander x:Name="_advancedExpander" Header="{l:Text settings.advancedTitle}" IsExpanded="False">
                         <StackPanel x:Name="_advancedPanel" Margin="0,12,0,0" />
                     </Expander>
                 </Border>

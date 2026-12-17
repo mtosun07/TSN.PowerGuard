@@ -344,8 +344,11 @@ namespace TSN.PowerGuard.Views
         public void SetReadOnly(bool readOnly)
         {
             var visibility = readOnly ? Visibility.Collapsed : Visibility.Visible;
-            _save.Visibility = visibility;
+            _saveBar.Visibility = visibility;
             _wizardButton.Visibility = visibility;
+            _content.IsEnabled = !readOnly;
+            if (readOnly)
+                _advancedExpander.IsExpanded = true;
         }
         public void Dispose()
         {

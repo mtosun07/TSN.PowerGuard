@@ -419,7 +419,12 @@ namespace TSN.PowerGuard.Views
             _saveMessage.Visibility = Visibility.Collapsed;
         }
         /// <inheritdoc/>
-        public void SetReadOnly(bool readOnly) => _saveButton.Visibility = readOnly ? Visibility.Collapsed : Visibility.Visible;
+        public void SetReadOnly(bool readOnly)
+        {
+            _saveBar.Visibility = readOnly ? Visibility.Collapsed : Visibility.Visible;
+            _listButtons.IsEnabled = !readOnly;
+            _editorPanel.IsEnabled = !readOnly;
+        }
         public void Detach()
         {
             _session.SettingsChanged -= OnSettingsChanged;

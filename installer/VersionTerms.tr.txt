@@ -1,7 +1,7 @@
-﻿TSN PowerGuard 2.2.0 Kullanım Koşulları
+﻿TSN PowerGuard 2.2.1 Kullanım Koşulları
 =======================================
 
-Bu metin 2.2.0 sürümünün kurulumunda gösterilir ve onunla birlikte kurulur.
+Bu metin 2.2.1 sürümünün kurulumunda gösterilir ve onunla birlikte kurulur.
 
 1. Genel koşullar: TSN PowerGuard'ın ("Yazılım") genel kullanım koşulları, bu sürüm dâhil bütün sürümler için güncel hâliyle geçerlidir: https://github.com/mtosun07/TSN.PowerGuard/blob/main/TERMS.tr.md. Her zaman güncellenebilir; güncel metni denetlemek kullanıcının sorumluluğundadır. Bu metin, bu sürüm için geçerli olanları ekler. İkisi çelişirse genel koşullar geçerlidir.
 

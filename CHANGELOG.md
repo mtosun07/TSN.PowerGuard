@@ -1,6 +1,12 @@
-# Changelog
+﻿# Changelog
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [2.2.1] - 2026-12-17
+
+### Fixed
+
+- Read-only view for users who are not administrators: the settings, devices and networks tabs are now disabled as a whole (the advanced settings stay readable), the Reload and Defaults buttons are hidden with the Save button, the pause duration box on the home page is disabled, and the question about an unassigned network is not shown. Before, these controls could be edited or clicked although nothing could be saved. The service already refused the changes; only the display was misleading.
 
 ## [2.2.0] - 2026-12-17
 

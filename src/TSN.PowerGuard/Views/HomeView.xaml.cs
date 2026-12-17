@@ -101,6 +101,7 @@ namespace TSN.PowerGuard.Views
             var powerOn = status != null ? status.PowerWatcherEnabled : settings.PowerWatcherEnabled;
             var internetOn = status != null ? status.InternetWatcherEnabled : settings.InternetWatcherEnabled;
             _powerPauseButton.Content = translator[powerPaused ? "home.resumeOne" : "home.pauseOne"];
+            _pauseDuration.IsEnabled = _session.CanChange;
             _powerPauseButton.IsEnabled = status != null && powerOn && (_session.CanChange || powerPaused);
             _powerToggleButton.Content = translator[powerOn ? "home.turnOffOne" : "home.turnOnOne"];
             _powerToggleButton.IsEnabled = status != null;
@@ -154,7 +155,7 @@ namespace TSN.PowerGuard.Views
         private void ShowQuestion(MonitorStatus status, Localization.Translator translator)
         {
             var network = status?.UnassignedWifiName ?? string.Empty;
-            _questionCard.Visibility = network.Length > 0 && _session.Settings.Devices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _questionCard.Visibility = network.Length > 0 && _session.Settings.Devices.Count > 0 && _session.CanChange ? Visibility.Visible : Visibility.Collapsed;
             if (network.Length == 0)
                 return;
             var suggestedId = status.SuggestedDeviceId;

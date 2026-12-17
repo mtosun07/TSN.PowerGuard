@@ -15,7 +15,7 @@
         </DataTemplate>
     </UserControl.Resources>
     <DockPanel Margin="20">
-        <Border DockPanel.Dock="Bottom" Style="{StaticResource SaveBar}">
+        <Border x:Name="_saveBar" DockPanel.Dock="Bottom" Style="{StaticResource SaveBar}">
             <StackPanel>
                 <TextBlock x:Name="_saveMessage" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
                 <WrapPanel>
@@ -26,7 +26,7 @@
         </Border>
 
         <ScrollViewer x:Name="_page" VerticalScrollBarVisibility="Auto" Focusable="False">
-            <DockPanel MinHeight="{Binding ViewportHeight, ElementName=_page}">
+            <DockPanel x:Name="_pageContent" MinHeight="{Binding ViewportHeight, ElementName=_page}">
                 <Border DockPanel.Dock="Top" Style="{StaticResource Card}" Padding="16,12" Margin="0,0,0,12">
                     <StackPanel>
                         <TextBlock Text="{l:Text networks.behaviorTitle}" FontWeight="SemiBold" Margin="0,0,0,6" />
