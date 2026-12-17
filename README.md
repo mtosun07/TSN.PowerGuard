@@ -4,7 +4,7 @@ Safe automatic shutdown for Windows computers on a basic UPS that has no data co
 
 Many low-cost UPS units keep a computer running during a power cut but cannot tell Windows that mains power is gone, so the computer keeps running until the battery is empty and then loses power abruptly. TSN PowerGuard detects the outage indirectly over the local network and shuts the computer down cleanly while the battery still has charge.
 
-**Terms of use and privacy:** see [TERMS.md](TERMS.md) ([Türkçe](TERMS.tr.md)). The program collects no personal data and sends none anywhere; see [Privacy](#privacy).
+**Terms of use and privacy:** the [general terms of use](TERMS.md) ([Türkçe](TERMS.tr.md)) apply to every version in their current form; each version also has its own terms, shown by its setup ([current version](installer/VersionTerms.txt), [Türkçe](installer/VersionTerms.tr.txt)). The program collects no personal data and sends none anywhere; see [Privacy](#privacy).
 
 ## How it works
 
@@ -29,12 +29,28 @@ With the default **Balanced** settings (`90 s` wait / `60 s` countdown):
 3. At least one full check must finish, and no signal is seen for **90 seconds** → a full-screen warning appears in the signed-in user's session, with short beeps at normal volume.
 4. The warning lasts **60 seconds**. During this time the user can:
    - **report a false alarm:** the warning and the shutdown are paused for a chosen number of minutes. The devices are still watched. A pause ends when its time is up or when the computer restarts, whichever comes first; the outage count then starts from zero;
-   - **choose "I will shut down myself":** the countdown and the beeps stop and the warning becomes a small window in the bottom-right corner of the screen, so that open work can be saved first. The computer is not shut down automatically. The small window can be moved and minimized, and it closes by itself when the power returns. If it is closed by the user and the outage is still going on **2 minutes** later, the full warning with its countdown is shown again;
+   - **choose "I will shut down myself":** the countdown and the beeps stop and the warning becomes a small window in the bottom-right corner of the screen, so that open work can be saved first. The small window can be moved and minimized, and it closes by itself when the power returns. While the outage goes on, the full warning with its countdown comes back every **2 minutes** (`ManualReminderSeconds`), counted from the choice or from closing the small window, also when the small window is still open. Each reminder can be answered in the same way; a reminder that nobody answers ends in a shutdown, so a forgotten shutdown cannot drain the UPS battery. See [Reminders](#reminders-after-i-will-shut-down-myself);
    - **shut the computer down at once.**
 5. If any watched device gives a positive signal during the warning, the shutdown is cancelled.
-6. Otherwise the computer shuts down cleanly. By default, programs that block the shutdown are closed by force, so that the shutdown cannot stall while the battery runs down.
+6. Otherwise the computer shuts down cleanly. By default, programs that block the shutdown are closed by force, so that the shutdown cannot stall while the battery runs down. With **Hibernate instead of shutting down** (off by default), the computer hibernates instead; see [Hibernation](#hibernation).
 
 **Shutdown at the UPS limit (optional, off by default):** after "I will shut down myself", the computer can still be shut down shortly before the UPS runtime is used up. A final warning with a countdown is shown first. It can be stopped; the UPS limit is then no longer applied during that outage.
+
+### Reminders after "I will shut down myself"
+
+- The full warning returns every `ManualReminderSeconds` (default `120 s`, from `30 s` to `3600 s`) while the outage goes on: the first time counted from the choice, later from each new choice or from closing the small window. The small window does not have to be closed for the reminder to come.
+- A reminder is a normal warning with its countdown (`PG1040`). Choosing "I will shut down myself" again starts the next interval; leaving it unanswered shuts the computer down when the countdown ends.
+- The reminders stop when the power returns (the small window then closes by itself), when the warnings are paused, or when the power watcher is turned off.
+- If the final warning of **Shut down at the UPS limit** is stopped, no further reminder comes while the small window stays open; closing the small window starts the interval again.
+
+### Hibernation
+
+**Hibernate instead of shutting down** (`HibernateInsteadOfShutdown`, under **Settings** → **Advanced**, off by default) makes PowerGuard hibernate the computer instead of shutting it down: Windows writes everything that is open to the disk and turns off, and open programs and unsaved documents come back when the computer is started again.
+
+- Hibernation must be turned on in Windows. In a command window opened as administrator: `powercfg /hibernate on`; `powercfg /a` shows whether it is available.
+- If hibernation is not available, the computer is shut down instead (`PG2013`). If Windows does not start it, the computer is also shut down (`PG2014`). A successful start is logged as `PG2012`.
+- Writing the memory to the disk takes longer than a shutdown, especially on a hard disk and with much memory in use. Leave enough UPS time for it (see [Measuring the UPS runtime](#measuring-the-ups-runtime)), and try it once on battery.
+- After the computer resumes, the outage count and the shutdown wait start again from zero, and the startup protection applies.
 
 **Internet watcher and "On backup network":** when **Switch to next network when internet drops** is turned on, PowerGuard tries networks with signal in **My Networks** from top to bottom (for wired Ethernet connections, by temporarily raising IPv4 interface priority and restoring it automatically). Once internet works, PowerGuard **never returns automatically** to an earlier network when that network recovers, and never leaves a working network selected by the user. When internet runs on a non-first entry in **My Networks**, the window and notification area icon indicate **On backup network**. Internet reachability does not confirm mains power, and network switching never delays power checks.
 
@@ -55,7 +71,8 @@ With the default **Balanced** settings (`90 s` wait / `60 s` countdown):
 | Two internet connections (Wi-Fi + Wi-Fi, Wi-Fi + Ethernet, or two Ethernet) | Add both in priority order under **My Networks** | Optionally switches to the backup with working internet and shows **On backup network** without interrupting power monitoring |
 
 **Modem or repeater on the UPS:** a watched device must turn off when the power goes out. If the modem or repeater is plugged into the UPS, it keeps working during an outage and the outage is never detected; do not add such a device. A battery-powered device (such as a phone sharing its connection) can also hide an outage, even if the modem is not on the list. The setup wizard, **My Devices** and **Add device** show the same warning.
- backup device or internet link is only useful during a power cut if it keeps working while the primary is off: it must be powered separately (not from a modem's USB port) and not plugged into the UPS.
+
+A backup device or internet link is only useful during a power cut if it keeps working while the primary is off: it must be powered separately (not from a modem's USB port) and not plugged into the UPS.
 
 **Which IP address to enter for a device:**
 
@@ -68,17 +85,18 @@ With the default **Balanced** settings (`90 s` wait / `60 s` countdown):
 - Independent **Power watcher** and **Internet watcher** loops that can each be turned on, paused or turned off separately, plus one-click master controls to pause or turn off both.
 - Multi-signal power detection per device (`Ping`, fresh Wi-Fi broadcast with BSSID support, and user-confirmed direct cable) plus optional temporary waking of closed adapters with crash recovery.
 - An application in the notification area of every signed-in user shows the state with distinct icon shapes and hosts the manager window and the warnings. When the computer is on a backup internet network, both the window and tray icon show **On backup network**.
+- Settings and pauses can be changed only by administrators; every signed-in user sees the state and can answer a warning.
 - Guided 3-step first-run setup wizard with live **Try now** checks.
 - Manager window with six tabs (**Home**, **My Devices**, **My Networks**, **History**, **Settings** with collapsible **Advanced**, and **About** with versions, license, terms, privacy and a manually triggered GitHub Releases update checker with SHA-256 verification).
 - Event log with a fixed ID for every event type (`PG1001`–`PG2201`), test mode, lossless 1.0 settings migration (`config.v1.bak.json`), and instant configuration reloads.
 - Multilingual user interface (English and Turkish included). The language follows the system language when a language file exists for it, otherwise English.
-- Written in C# for .NET Framework 4.8 (WPF) with Windows Native Wifi, IP Helper, SetupAPI, and Radio Management APIs: no third-party runtime libraries. Network traffic is limited to the local network (pings, Wi-Fi scans and device name lookups), configured external IP address probes while the internet watcher is enabled, and optional HTTPS requests to GitHub Releases only when the user manually clicks **Check for updates**; see [Privacy](#privacy).
+- Written in C# for .NET Framework 4.8 (WPF) with Windows Native Wifi, IP Helper, SetupAPI, and Radio Management APIs: no third-party runtime libraries. Network traffic is limited to the local network (pings, Wi-Fi scans, address sweeps and device name lookups), configured external IP address probes while the internet watcher is enabled, and optional HTTPS requests to GitHub Releases only when the user manually clicks **Check for updates**; see [Privacy](#privacy).
 
 ## Requirements
 
 - Windows 7 SP1, Windows 8.1, Windows 10 or Windows 11, 32-bit or 64-bit. Windows 8.0 is not supported, because .NET Framework 4.8 is not available for it.
 - .NET Framework 4.8. It is part of Windows 10 (version 1903 and later) and Windows 11; on older systems the setup offers to open the download page.
-- Administrator rights for installation.
+- Administrator rights for installation. Changing the settings and pausing protection also require an account in the Administrators group; see [Security model](#security-model).
 - A UPS that keeps the computer running for at least a few minutes.
 - The connection points and witnesses must **not** be powered by the UPS. If they are, the outage rule can never be met and no shutdown will happen.
 - For Wi-Fi switch-over: a Wi-Fi adapter and a saved Wi-Fi profile for each Wi-Fi connection point (connect to each network once in Windows).
@@ -96,6 +114,8 @@ With the default **Balanced** settings (`90 s` wait / `60 s` countdown):
 Get-FileHash .\TSN.PowerGuard-*-Setup.exe -Algorithm SHA256
 ```
 
+From version 2.2.0, the setup file is built on GitHub Actions from the tagged source and carries a build provenance attestation; see [Verifying a release build](#verifying-a-release-build). The safest way, however, is to [build the program from source](#building-from-source) after reading the code.
+
 The setup:
 
 - copies the program to `%ProgramFiles%\TSN PowerGuard`,
@@ -111,7 +131,7 @@ On first start, the default gateway is pre-populated and the 3-step setup wizard
 1. Connect once in Windows to every Wi-Fi network you want to include under **My Networks**, so Windows saves a profile for each.
 2. Give pinged devices a fixed IP address (DHCP reservation on the router), or enable **Check Wi-Fi broadcast** on routers/repeaters so mains power is still confirmed when the computer switches to another network.
 3. Open **TSN PowerGuard** from the Start menu or from its icon in the notification area and walk through the setup wizard (or review **Home** → **My Devices** / **My Networks** / **Settings**).
-4. In **Settings**, turn on **Test mode** and enter your UPS battery runtime in minutes.
+4. In **Settings**, turn on **Test mode** and enter your UPS battery runtime in minutes (see [Measuring the UPS runtime](#measuring-the-ups-runtime)).
 5. On **Home**, select **Test the warning window**.
 6. Under **My Devices**, select each device and click **Test now**. Confirm that turning off a monitored device in **Test mode** shows the outage warning after a full check completes without shutting down.
 7. When everything behaves as expected, turn off **Test mode** and save.
@@ -119,6 +139,18 @@ On first start, the default gateway is pre-populated and the 3-step setup wizard
 A final check with real power: unplug the UPS from the wall and confirm that the computer shuts down within the expected time.
 
 **Remote desktop:** switching networks drops remote desktop connections for a few seconds until the new network connects.
+
+## Measuring the UPS runtime
+
+A UPS without a data connection cannot report how long its battery lasts, and the runtime on its label is usually given for a different load. PowerGuard only uses the value entered in **Settings** (`UpsRuntimeSeconds`), so it is worth measuring once:
+
+1. Charge the UPS fully (leave it plugged in for several hours).
+2. Put the usual load on it: the computer doing its normal work, with the monitor and any other devices that are plugged into the UPS turned on.
+3. Turn on **Test mode**, so that PowerGuard does not shut the computer down, and save the open work.
+4. Unplug the UPS from the wall and note the time. Watch the computer and stop the test **as soon as the UPS starts to beep continuously or reports a low battery**: plug the UPS back in or shut the computer down by hand. Do not let the battery run empty.
+5. Enter **70–80 %** of the measured time as the UPS runtime, rounded down to whole minutes. For example, if the computer ran for 6 minutes, enter 4 minutes.
+
+The margin covers the shutdown itself (or hibernation, which takes longer), a warmer or colder room, and the ageing of the battery. Measure again every year or two, and after replacing the battery. **Settings** shows a warning when the wait, the warning countdown and about 60 seconds for the shutdown together are longer than the UPS runtime.
 
 ## Witness and dependent devices
 
@@ -148,7 +180,8 @@ Every mains-powered device belongs under **My Devices**. Any positive signal con
 | Restore woken adapters | `RestoreWokenAdapters` | On | Returns temporarily opened connections to their off state once done |
 | Wake check interval | `WakeCheckIntervalSeconds` | 60 s | Interval for waking closed connections when no signal is present |
 | Force programs to close | `ForceCloseApplications` | On | Forces blocking programs to close during shutdown |
-| Reminder after closing | `ManualReminderSeconds` | 120 s | Delay before repeating full warning if the small window was closed |
+| Hibernate instead of shutting down | `HibernateInsteadOfShutdown` | Off | Hibernates instead of shutting down; falls back to a shutdown when hibernation is unavailable or fails ([Hibernation](#hibernation)) |
+| Reminder interval | `ManualReminderSeconds` | 120 s | After "I will shut down myself" (or after closing the small window), interval after which the full warning returns while the outage goes on ([Reminders](#reminders-after-i-will-shut-down-myself)) |
 | Shut down at the UPS limit | `ForceShutdownAtUpsLimit` | Off | Forces shutdown near the end of UPS runtime after "I will shut down myself" |
 | UPS limit margin | `UpsLimitMarginSeconds` | 60 s | Seconds before the UPS runtime expires when the limit shutdown runs |
 | Connection timeout | `ConnectTimeoutSeconds` | 20 s | Longest wait when switching to a Wi-Fi network in **My Networks** |
@@ -226,6 +259,10 @@ The description is written in the language selected at that moment, so the file 
 | PG2008 | A device was found at a new address; the address is updated |
 | PG2009 | Another device answers at the address of a watched device; the answer is not counted |
 | PG2010 | Connected to a network not known to be the home network; protection waits for a watched device |
+| PG2011 | A request from a user who is not an administrator was refused |
+| PG2012 | The computer is being hibernated |
+| PG2013 | Hibernation was chosen but is not turned on in Windows; shutting down instead |
+| PG2014 | Hibernation could not be started; shutting down instead |
 | PG2101 | Internet access lost |
 | PG2102 | Internet access restored |
 | PG2103 | Trying next network in priority list |
@@ -244,13 +281,13 @@ The description is written in the language selected at that moment, so the file 
 | `%ProgramFiles%\TSN PowerGuard\TSN.PowerGuard.exe` | The application (notification area icon, manager window, warnings) |
 | `%ProgramFiles%\TSN PowerGuard\TSN.PowerGuard.Core.dll` | Shared library |
 | `%ProgramFiles%\TSN PowerGuard\lang\` | Language files |
-| `%ProgramFiles%\TSN PowerGuard\LICENSE.txt`, `TERMS.txt`, `TERMS.tr.txt` | License and terms of use |
+| `%ProgramFiles%\TSN PowerGuard\LICENSE.txt`, `TERMS.txt`, `TERMS.tr.txt` | License and the terms of use of the installed version |
 | `%ProgramData%\TSN.PowerGuard\config.json` | Settings (version 2 schema; `config.v1.bak.json` backup if migrated) |
 | `%ProgramData%\TSN.PowerGuard\log.txt`, `log.old.txt` | Event log (local time, `yyyy-MM-dd HH:mm:ss`) |
 | `%ProgramData%\TSN.PowerGuard\devices.json` | Learned device identities (hardware address and current IP address), written only by the service |
 | `%ProgramData%\TSN.PowerGuard\state.json` | Active pauses, temporary woken adapter state, and wired metric override state |
 
-The data folder can be read by every user and written only by the system and by administrators. The application talks to the service over a local named pipe that cannot be reached from the network. Every signed-in user can pause the checks, answer a warning and change the settings through the application.
+The data folder can be read by every user and written only by the system and by administrators. The application talks to the service over a local named pipe that cannot be reached from the network; who may do what is described under [Security model](#security-model).
 
 All times are local system time. The manager shows dates and times in the system's regional format.
 
@@ -268,15 +305,92 @@ Key lookups and language-code comparisons are ordinal and culture-independent, s
 
 Use **Apps** (or **Programs and Features**) in Windows, and choose **TSN PowerGuard**. This stops and removes the service, the automatic start, the program folder and the shortcuts. The uninstaller asks whether the settings and the event log are to be removed as well; they are kept by default.
 
+## Security model
+
+### Why the service runs as LocalSystem
+
+The service needs rights that only the system account has in practice:
+
+- It starts the application in the session of every signed-in user with `WTSQueryUserToken` and `CreateProcessAsUser`. `WTSQueryUserToken` requires the "Act as part of the operating system" privilege (`SeTcbPrivilege`), which is held by LocalSystem.
+- It turns closed network adapters and Wi-Fi radios on for a short time and back off (SetupAPI), and temporarily changes the IPv4 interface metric of wired connections. Both require administrator rights.
+- It shuts down or hibernates the computer also when no one is signed in.
+
+Splitting the service into a privileged part and an unprivileged part was considered and rejected: the privileged part would still need every right listed above, so no privilege would be removed, while the second process and the channel between the two parts would add code that can be attacked. The service does not inject code into other processes; it shuts down and hibernates through the `shutdown.exe` tool of Windows.
+
+### Local channel
+
+The application and the service talk over a named pipe. Its access list gives full control to the system account and to the Administrators group, read and write access to users who are signed in at the computer (also over Remote Desktop), and denies every network logon, so the pipe cannot be reached from another computer.
+
+Before it connects, the application checks who owns the pipe: it connects only if the owner is the system account, the Administrators group or the user running the application. A pipe that another standard user created under the same name, for example while the service was stopped, is not used.
+
+### Who may do what
+
+The service decides from the Windows account of each connection. An account in the **Administrators** group counts as an administrator also when the application runs without elevation (User Account Control).
+
+| Action | Administrators | Other users |
+|---|---|---|
+| View the status, the devices, the networks and the history | Yes | Yes |
+| Answer a warning: pause as a false alarm, "I will shut down myself", shut down now, stop the final warning, close the small window | Yes | Yes |
+| Resume protection after a pause | Yes | Yes |
+| Change and save the settings (also turning a watcher off and **Test mode**) | Yes | No |
+| Pause outside a warning (power watcher, internet watcher or both) | Yes | No |
+| Confirm a device whose hardware has changed (**This is the right device**) | Yes | No |
+
+A refused request is logged as `PG2011` with the Windows session number. For other users, the manager window shows a notice, hides **Save** and the setup wizard, and offers pausing only to resume.
+
+Warnings can be answered by everyone on purpose: the person at the computer must be able to stop a shutdown that is a false alarm, or to shut down at once.
+
+### Pauses
+
+A pause lasts at most **1 week** (10080 minutes), also when it is chosen in a warning. It ends when its time is up or when the computer restarts, whichever comes first; it is kept across a restart of the service only. While the power watcher is paused, a real outage is **not** acted upon: no warning is shown and the computer is not shut down. Choose short pauses.
+
 ## Building from source
 
-Requirements: Visual Studio 2022 or the .NET SDK with the .NET Framework 4.8 targeting pack, and Inno Setup 6 for the setup file.
+The setup file is not code-signed. Building the program yourself from the source code is safer than running a downloaded setup file: the program is made from code that can be read before it is compiled, and no trust is needed in the computer or the account that built the downloaded file. A setup file built on the same computer also carries no "downloaded from the internet" mark, so SmartScreen does not show its notice.
 
-```
+### Requirements
+
+- Windows 10 or Windows 11.
+- One of:
+  - **Visual Studio 2022** (the free Community edition is enough) with the **.NET desktop development** workload, or
+  - **Build Tools for Visual Studio 2022** with the **.NET desktop build tools** workload, together with the **.NET SDK** (8 or later; the releases are built with .NET SDK 10).
+- **.NET Framework 4.8 Developer Pack** (targeting pack), from Microsoft's .NET Framework download page or as the **.NET Framework 4.8 targeting pack** component of the Visual Studio Installer.
+- **Inno Setup 6.7.4**, from [jrsoftware.org](https://jrsoftware.org/isdl.php), only for the setup file.
+- Optionally **Git**; otherwise download the source code archive of a release from its release page.
+
+The build treats every compiler and analyzer warning as an error. A newer .NET SDK than the one used for the releases can bring new analyzer rules and stop the build; the SDK can then be pinned in the source folder, for example with `dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature`.
+
+### Steps
+
+In PowerShell:
+
+```powershell
+git clone https://github.com/mtosun07/TSN.PowerGuard.git
+cd TSN.PowerGuard
+git checkout v2.2.0
 dotnet build TSN.PowerGuard.sln -c Release
-dotnet test TSN.PowerGuard.sln -c Release
-iscc installer\TSN.PowerGuard.iss
+dotnet test TSN.PowerGuard.sln -c Release --no-build
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\TSN.PowerGuard.iss
 ```
+
+- `git checkout` selects the source of a release; leave it out to build the latest source.
+- The tests must all pass.
+- If Inno Setup was installed for the current user only, `ISCC.exe` is in `%LOCALAPPDATA%\Programs\Inno Setup 6` instead.
+- The setup file is written to `installer\Output\TSN.PowerGuard-<version>-Setup.exe`. The compiled program is in `src\TSN.PowerGuard\bin\Release\net48` and `src\TSN.PowerGuard.Service\bin\Release\net48`.
+
+Run the setup file as described under [Installation](#installation). It replaces an installed version and keeps the settings.
+
+### Verifying a release build
+
+From version 2.2.0, the setup file of a release is built by the `Release` workflow on a GitHub-hosted runner when the version tag is pushed. The workflow runs the tests and records a signed [build provenance attestation](https://docs.github.com/en/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds) for the setup file. With the [GitHub CLI](https://cli.github.com/) (signed in with any GitHub account, `gh auth login`):
+
+```powershell
+gh attestation verify .\TSN.PowerGuard-2.2.0-Setup.exe --repo mtosun07/TSN.PowerGuard --signer-workflow mtosun07/TSN.PowerGuard/.github/workflows/release.yml
+```
+
+A successful check shows that the file is exactly the one that the workflow of this repository built, and from which commit and tag. It does not show that the code is free of faults; that is what reading the code and building it yourself are for. Every push and pull request is also built and tested by the `Build` workflow. Setup files of versions before 2.2.0 were built locally and have no attestation.
+
+### Projects
 
 | Project | Content |
 |---|---|
@@ -300,13 +414,15 @@ For development, the service can be run in a console window with `TSN.PowerGuard
 - **Startup delay trade-off:** a shorter startup delay increases the risk that a computer which starts before the modem shuts itself down again. A longer delay increases the risk that protection is not yet active when a second outage follows soon after startup.
 
 ## Privacy
- PowerGuard does not collect personal data and does not send personal data or usage information to the developer or anyone else. There is no account, telemetry or advertising, and the developer runs no server for it. Settings and logs are kept only on this computer (`%ProgramData%\TSN.PowerGuard`). The program makes these connections:
 
-- **Local network:** pings and Wi-Fi scans of the selected devices. To find a device's name, queries are sent to the devices themselves (mDNS, UPnP) and a name query is sent to the modem. Whether the modem passes that query on to its own DNS server is outside the program's control.
+TSN PowerGuard does not collect personal data and does not send personal data or usage information to the developer or anyone else. There is no account, telemetry or advertising, and the developer runs no server for it. Settings and logs are kept only on this computer (`%ProgramData%\TSN.PowerGuard`). The program makes these connections:
+
+- **Local network:** pings and Wi-Fi scans of the selected devices. When a watched device no longer answers at its address, the program looks for it on the local network: it pings every address of the computer's subnet once, **at most 254 addresses** (on a network larger than /24, only the /24 block of the computer's own address), 64 at a time with a 500 ms timeout, and stops after **at most 10 seconds**. Windows learns the hardware addresses of the devices that way, and the device is found again by its hardware address. While the device stays missing, the sweep is repeated after 5 and 15 minutes and then at most once an hour. The same sweep runs when devices are searched in the setup wizard or in **Add device**. To find a device's name, queries are sent to the devices themselves (mDNS, UPnP) and a name query is sent to the modem. Whether the modem passes that query on to its own DNS server is outside the program's control.
 - **Internet check:** when on, pings to `1.1.1.1`, `8.8.8.8` and `9.9.9.9` (changeable in Settings). They carry no user data; the receiving servers see only the public IP address of the connection.
 - **Updates:** only when **Check for updates** is clicked, a request is sent to GitHub; it includes the program name and version. GitHub's own privacy terms apply to that request.
 
 ## License
 
 [MIT](LICENSE). Copyright (c) 2026 Mustafa Tosun.
- [terms of use](TERMS.md) ([Türkçe](TERMS.tr.md)) explain how the program is offered and list known risks. They do not limit any right that the license grants; if they conflict, the [LICENSE](LICENSE) file prevails.
+
+The [general terms of use](TERMS.md) ([Türkçe](TERMS.tr.md)) explain how the program is offered and list known risks; they apply to every version in their current form, and checking the current text is the responsibility of the user. Each version adds its own terms, which the setup shows for acceptance and installs as `TERMS.txt` ([current version](installer/VersionTerms.txt), [Türkçe](installer/VersionTerms.tr.txt)); they list the connections that version makes. If the two conflict, the general terms prevail. They do not limit any right that the license grants; if they conflict, the [LICENSE](LICENSE) file prevails.

@@ -8,6 +8,7 @@
 *.json text eol=crlf
 *.md text eol=crlf
 *.iss text eol=crlf
+*.txt text eol=crlf
 *.isl text eol=crlf
 *.manifest text eol=crlf
 *.config text eol=crlf

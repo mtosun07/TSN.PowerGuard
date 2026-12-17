@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-17
+
+### Added
+
+- **Hibernate instead of shutting down** (`HibernateInsteadOfShutdown`, off by default): open programs and unsaved documents are kept on the disk. When hibernation is not turned on in Windows or cannot be started, the computer is shut down instead (`PG2012`–`PG2014`).
+- Builds on GitHub Actions: every push and pull request is built and tested, and the setup file of a release is built from the version tag with a build provenance attestation that can be checked with `gh attestation verify`.
+- README sections on building from source, the security model, measuring the UPS runtime, the reminders after "I will shut down myself" and hibernation.
+
+### Changed
+
+- After "I will shut down myself", the full warning returns every `ManualReminderSeconds` while the outage goes on, also when the small window stays open. A reminder that nobody answers ends in a shutdown.
+- Only members of the Administrators group can save the settings, pause protection outside a warning or confirm a changed device; every user can still view the state and answer a warning. Refused requests are logged (`PG2011`), and the manager window shows a read-only notice to other users.
+- The application connects to the service only when the local channel is owned by the system account, the Administrators group or the signed-in user.
+- The terms of use are split into general terms (`TERMS.md`, `TERMS.tr.md`) that apply to every version in their current form, and terms of each version (`installer/VersionTerms*.txt`) that the setup shows for acceptance and installs. The general terms prevail if they conflict.
+- The privacy statement in the README, the terms of this version, the **About** tab and the setup wizard now describes the local network sweep that finds a device whose address has changed: at most 254 addresses, 64 at a time, for at most 10 seconds.
+
 ## [2.1.0] - 2026-12-17
 
 ### Added
@@ -27,6 +43,7 @@ All notable changes to this project are documented in this file. The format foll
 ### Fixed
 
 - Turning off Wi-Fi while an unrelated network cable was plugged in, or disconnecting from Wi-Fi by hand while Wi-Fi stayed on, could raise a false outage warning.
+
 ## [2.0.0] - 2026-12-16
 
 ### Added
@@ -65,6 +82,7 @@ First public release.
 - English and Turkish user interface with separate language files.
 - Setup program in English and Turkish for Windows 7 SP1, Windows 8.1, Windows 10 and Windows 11.
 
+[2.2.0]: ../../releases/tag/v2.2.0
 [2.1.0]: ../../releases/tag/v2.1.0
 [2.0.0]: ../../releases/tag/v2.0.0
 [1.0.0]: ../../releases/tag/v1.0.0

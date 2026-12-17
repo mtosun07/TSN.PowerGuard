@@ -60,8 +60,8 @@ OutputDir=Output
 OutputBaseFilename=TSN.PowerGuard-{#AppVersion}-Setup
 
 [Languages]
-Name: "en"; MessagesFile: "compiler:Default.isl"; LicenseFile: "..\TERMS.md"
-Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"; LicenseFile: "..\TERMS.tr.md"
+Name: "en"; MessagesFile: "compiler:Default.isl"; LicenseFile: "VersionTerms.txt"
+Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"; LicenseFile: "VersionTerms.tr.txt"
 
 [CustomMessages]
 en.NetFrameworkMissing={#AppName} requires .NET Framework 4.8, which is not installed on this computer.%n%nOpen the download page now?
@@ -89,8 +89,8 @@ Source: "{#ServiceBin}\{#ServiceExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ServiceBin}\{#ServiceExe}.config"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppBin}\lang\*.json"; DestDir: "{app}\lang"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
-Source: "..\TERMS.md"; DestDir: "{app}"; DestName: "TERMS.txt"; Flags: ignoreversion
-Source: "..\TERMS.tr.md"; DestDir: "{app}"; DestName: "TERMS.tr.txt"; Flags: ignoreversion
+Source: "VersionTerms.txt"; DestDir: "{app}"; DestName: "TERMS.txt"; Flags: ignoreversion
+Source: "VersionTerms.tr.txt"; DestDir: "{app}"; DestName: "TERMS.tr.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"

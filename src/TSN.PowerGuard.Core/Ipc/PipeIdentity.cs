@@ -49,7 +49,7 @@ namespace TSN.PowerGuard.Ipc
         /// <remarks>
         /// With User Account Control, an administrator's applications run with the Administrators group present only
         /// for denying access. The group counts either way: the question is who the user is, not how the application
-        /// was started, so that administrators can change the settings without a consent prompt.
+        /// was started, so that administrators can change the settings without a consent dialog.
         /// </remarks>
         internal static bool IsClientAdministrator(NamedPipeServerStream stream)
         {
