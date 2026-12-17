@@ -87,6 +87,7 @@ namespace TSN.PowerGuard.Monitoring
         private static readonly TimeSpan _failedShutdownRetry = TimeSpan.FromSeconds(30);
         private static readonly TimeSpan _errorRetry = TimeSpan.FromSeconds(10);
         private static readonly TimeSpan _deferredScanRetry = TimeSpan.FromSeconds(1);
+        private static readonly TimeSpan _outagePoll = TimeSpan.FromSeconds(3);
         private static readonly TimeSpan[] _sweepIntervals = { TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(60) };
 
         private readonly IClock _clock;
@@ -146,6 +147,7 @@ namespace TSN.PowerGuard.Monitoring
         private TimeSpan? _nextSweep;
         private TimeSpan? _suspectSince;
         private TimeSpan? _downSince;
+        private TimeSpan? _outageOrigin;
         private TimeSpan? _lastWakeCheck;
         private TimeSpan? _pauseUntil;
         private TimeSpan? _warningDeadline;
@@ -169,8 +171,10 @@ namespace TSN.PowerGuard.Monitoring
             _commands.Enqueue(command);
             _wake.Set();
         }
-        private void ResetOutage()
+        private void ResetOutage(bool keepOrigin = false)
         {
+            if (!keepOrigin)
+                _outageOrigin = null;
             _suspectSince = null;
             _downSince = null;
             _warningDeadline = null;
@@ -236,7 +240,7 @@ namespace TSN.PowerGuard.Monitoring
             {
                 _wasPaused = false;
                 _pauseEndsWithPower = false;
-                ResetOutage();
+                ResetOutage(true);
             }
         }
         private void ApplyPause(TimeSpan duration, bool endsWithPower, TimeSpan now)
@@ -245,7 +249,9 @@ namespace TSN.PowerGuard.Monitoring
             if (falseAlarm)
             {
                 _log.Write(EventIds.Paused);
+                var origin = _outageOrigin ?? (_outageLogged ? _downSince : null);
                 ResetOutage();
+                _outageOrigin = origin;
             }
             if (_settings.RestoreWokenAdapters && _wokenAdapters.Count > 0 && RestoreWokenAdaptersCore())
                 _log.Write(EventIds.AdaptersRestored);
@@ -609,12 +615,13 @@ namespace TSN.PowerGuard.Monitoring
         {
             if (!_downSince.HasValue || !_fullCheckCompleted)
                 return PollInterval;
+            var poll = _outagePoll < PollInterval ? _outagePoll : PollInterval;
             if (_pauseUntil.HasValue)
-                return PollInterval;
+                return poll;
             if (_manual != null)
-                return UpdateManual(PollInterval, now);
+                return UpdateManual(poll, now);
             var threshold = _downSince.Value + TimeSpan.FromSeconds(_settings.OutageSeconds);
-            return now < threshold ? Earliest(PollInterval, threshold, now) : ShowWarning(EventIds.WarningShown, now, _settings.OutageSeconds);
+            return now < threshold ? Earliest(poll, threshold, now) : ShowWarning(EventIds.WarningShown, now, _settings.OutageSeconds);
         }
         private TimeSpan EvaluatePowerOn(DeviceStatus[] results, TimeSpan now)
         {
@@ -628,8 +635,8 @@ namespace TSN.PowerGuard.Monitoring
             }
             if (_warningDeadline.HasValue)
                 _log.Write(EventIds.RecoveredDuringWarning, upNames);
-            else if (_downSince.HasValue && _outageLogged)
-                _log.Write(EventIds.OutageEnded, upNames, (int)(now - _downSince.Value).TotalSeconds);
+            else if (_outageOrigin.HasValue || (_downSince.HasValue && _outageLogged))
+                _log.Write(EventIds.OutageEnded, upNames, (int)(now - (_outageOrigin ?? _downSince).Value).TotalSeconds);
             if (_wokenAdapters.Count > 0)
             {
                 _lastWakeCheck = now;

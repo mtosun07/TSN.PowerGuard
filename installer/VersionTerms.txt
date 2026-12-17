@@ -1,7 +1,7 @@
-﻿Terms of Use of TSN PowerGuard 2.4.0
+﻿Terms of Use of TSN PowerGuard 2.4.1
 ====================================
 
-These are the terms of version 2.4.0 of TSN PowerGuard ("the Software"). They are shown by the setup for acceptance and installed with the Software. "The developer" is the copyright holder named in the LICENSE.txt file.
+These are the terms of version 2.4.1 of TSN PowerGuard ("the Software"). They are shown by the setup for acceptance and installed with the Software. "The developer" is the copyright holder named in the LICENSE.txt file.
 
 IMPORTANT: The Software should not be used in systems where a power loss or an unexpected shutdown could cause injury, death or serious damage. Examples are medical devices, life support, industrial control and safety systems.
 

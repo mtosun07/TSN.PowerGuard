@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -278,7 +279,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 harness.RunUntil(45);
                 harness.Up.Add(_modem);
                 harness.RunUntil(55);
-                CollectionAssert.AreEqual(new[] { "PG2007|3", "PG1010|Modem|40" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG2007|3", "PG1010|Modem|36" }, harness.TakeEvents());
                 Assert.IsNull(harness.Status.DownSince);
             }
         }
@@ -415,6 +416,33 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 harness.Up.Clear();
                 harness.RunUntil(400);
                 Assert.AreEqual(givenDuringTheWarning ? 1 : 0, harness.Count("PG1031"));
+            }
+        }
+        [TestMethod]
+        public void Pause_FalseAlarmThenPowerReturns_ReportsTheOutageFromItsFirstDetection()
+        {
+            using (var harness = StartOutage(CreateSettings()))
+            {
+                harness.RunUntil(110);
+                harness.Pause(TimeSpan.FromMinutes(60));
+                harness.RunUntil(170);
+                harness.TakeEvents();
+                harness.Up.Add(_modem);
+                harness.RunUntil(200);
+                var ended = harness.TakeEvents().Single(x => x.StartsWith("PG1010|", StringComparison.Ordinal));
+                var seconds = int.Parse(ended.Substring(ended.LastIndexOf('|') + 1), CultureInfo.InvariantCulture);
+                Assert.IsTrue(seconds >= 150 && seconds <= 190, ended);
+            }
+        }
+        [TestMethod]
+        public void Tick_OutageGoesOn_ChecksAgainAfterThreeSecondsInsteadOfThePollInterval()
+        {
+            using (var harness = StartOutage(CreateSettings()))
+            {
+                harness.RunUntil(20);
+                var before = harness.PingCount;
+                harness.RunUntil(50);
+                Assert.IsTrue(harness.PingCount - before >= 8, (harness.PingCount - before).ToString(CultureInfo.InvariantCulture));
             }
         }
         [TestMethod]

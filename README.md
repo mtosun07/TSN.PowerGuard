@@ -28,7 +28,7 @@ With the default **Balanced** settings (`90 s` wait / `60 s` countdown):
 
 1. Fast signals (directly connected Ethernet cables marked as direct and local network replies) are checked first without switching networks. If none confirms power, a live Wi-Fi scan runs (only recent access point broadcasts are accepted, and devices sharing an SSID can be separated by BSSID).
 2. If still no signal is found and the optional **Temporarily turn on closed connections** setting is on, disabled physical adapters or software-off Wi-Fi radios are opened briefly and restored afterwards (without turning off Airplane Mode on Windows 8.1 and later).
-3. At least one full check must finish, and no signal is seen for **90 seconds** → a full-screen warning appears in the signed-in user's session, with short beeps at normal volume.
+3. At least one full check must finish, and no signal is seen for **90 seconds** → a full-screen warning appears in the signed-in user's session, with short beeps at normal volume. The wait is counted from the first full check without a signal, which finishes about **25–35 seconds** after the power is cut, so the warning appears about **threshold + 25–35 seconds** (with the defaults, about 2 minutes) after the cut.
 4. The warning lasts **60 seconds**. During this time the user can:
    - **report a false alarm:** the warning and the shutdown are paused for a chosen number of minutes. The devices are still watched. The pause ends as soon as a watched device confirms mains power again (`PG1051`), for example when a modem that was restarting is back, so that a real outage later on is acted upon. Otherwise it ends when its time is up or when the computer restarts, whichever comes first; the outage count then starts from zero;
    - **choose "I will shut down myself":** the countdown and the beeps stop and the warning becomes a small window in the bottom-right corner of the screen, so that open work can be saved first. The small window can be moved and minimized, and it closes by itself when the power returns. While the outage goes on, the full warning with its countdown comes back every **2 minutes** (`ManualReminderSeconds`), counted from the choice or from closing the small window, also when the small window is still open. Each reminder can be answered in the same way; a reminder that nobody answers ends in a shutdown, so a forgotten shutdown cannot drain the UPS battery. See [Reminders](#reminders-after-i-will-shut-down-myself);
@@ -157,6 +157,8 @@ A UPS without a data connection cannot report how long its battery lasts, and th
 
 The margin covers the shutdown itself (or hibernation, which takes longer), a warmer or colder room, and the ageing of the battery. Measure again every year or two, and after replacing the battery. **Settings** shows a warning when the wait, the warning countdown and about 60 seconds for the shutdown together are longer than the UPS runtime.
 
+**Battery budget:** the UPS has to last from the power cut until the computer is off. That is the detection time (about 25–35 s until the first full check without a signal) + the wait `OutageSeconds` + the countdown `WarningSeconds` + the time Windows needs to hibernate or shut down (about 20 s in a trial with hibernation; longer for a shutdown with many programs open). With the defaults this is about 3.5 minutes, so the default UPS runtime of 5 minutes fits, but a shorter UPS needs a shorter wait or countdown. An answer given in the warning, such as "Shut down now", shortens it.
+
 What the UPS runtime is used for: the normal shutdown does **not** depend on it; it follows the wait and the countdown. The runtime is used for the warning in **Settings** and for **Shut down at the UPS limit** after "I will shut down myself". After startup, after resuming from sleep or after the network is turned on again, protection may wait up to the startup delay (`ArmAfterSeconds`, default `120 s`) before the outage count starts, and that warning does not include it. With the default values, an outage that is already going on when the computer wakes up is acted upon after about 4.5 minutes, plus the shutdown itself.
 
 ## Before relying on it
@@ -169,7 +171,7 @@ Building and unit tests cannot show that PowerGuard works with a given UPS, mode
 4. With **Test mode** off, turn the computer's Wi-Fi off and on again and check that the checks are suspended instead of a warning (`PG1020`, then `PG1021`). In **Test mode** a closed connection is treated as an outage on purpose, so this step only means something with it off.
 5. Measure the UPS runtime as described above.
 6. If **Hibernate instead of shutting down** is used, try one real hibernation on the battery: turn off **Test mode**, unplug the UPS and let PowerGuard hibernate the computer.
-7. Finally, with **Test mode** off and open work saved, unplug the UPS from the wall and confirm that the computer shuts down within the expected time.
+7. Finally, with **Test mode** off and open work saved, unplug the UPS from the wall and confirm that the computer shuts down within the expected time. The warning comes about `OutageSeconds` + 25–35 seconds after the cut, not exactly at `OutageSeconds`; note the time of the cut and compare it with the log.
 
 Repeat the test after changing the modem, the network or the UPS battery.
 
@@ -394,7 +396,7 @@ In PowerShell:
 ```powershell
 git clone https://github.com/mtosun07/TSN.PowerGuard.git
 cd TSN.PowerGuard
-git checkout v2.4.0
+git checkout v2.4.1
 dotnet build TSN.PowerGuard.sln -c Release
 dotnet test TSN.PowerGuard.sln -c Release --no-build
 & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\TSN.PowerGuard.iss

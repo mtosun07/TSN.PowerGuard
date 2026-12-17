@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.1] - 2026-12-18
+
+### Fixed
+
+- After a false alarm, the log message that power had returned (`PG1010`) now counts the length of the outage from its first detection (`PG2007`). Before, the pause restarted the count, so it could report much less than the real outage. The wait before the warning and the shutdown are not changed.
+
+### Changed
+
+- While an outage is going on, the checks follow each other after 3 seconds instead of the check interval (10 seconds by default), so that returning power is noticed sooner. Nothing changes while power is on.
+- The README describes the battery budget (detection, wait, countdown and the shutdown or hibernation itself) and that the warning appears about the wait plus 25–35 seconds after the power is cut.
+
 ## [2.4.0] - 2026-12-17
 
 ### Added
@@ -127,6 +138,7 @@ First public release.
 - English and Turkish user interface with separate language files.
 - Setup program in English and Turkish for Windows 7 SP1, Windows 8.1, Windows 10 and Windows 11.
 
+[2.4.1]: ../../releases/tag/v2.4.1
 [2.4.0]: ../../releases/tag/v2.4.0
 [2.3.2]: ../../releases/tag/v2.3.2
 [2.3.1]: ../../releases/tag/v2.3.1
