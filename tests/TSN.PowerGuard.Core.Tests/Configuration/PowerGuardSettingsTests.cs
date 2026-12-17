@@ -29,6 +29,7 @@ namespace TSN.PowerGuard.Tests.Configuration
             Assert.AreEqual(60, settings.UpsLimitMarginSeconds);
             Assert.IsTrue(settings.ForceCloseApplications);
             Assert.AreEqual(120, settings.ManualReminderSeconds);
+            Assert.AreEqual(UpdateCheck.EveryStart, settings.UpdateCheck);
             Assert.AreEqual(0, settings.Devices.Count);
             Assert.AreEqual(0, settings.Networks.Count);
             CollectionAssert.AreEqual(new[] { "1.1.1.1", "8.8.8.8", "9.9.9.9" }, settings.InternetProbeAddresses.ToArray());
@@ -36,7 +37,7 @@ namespace TSN.PowerGuard.Tests.Configuration
         [TestMethod]
         public void Catalog_EveryScalarProperty_HasADefinitionWithItsDefaultInsideItsRange()
         {
-            var properties = typeof(PowerGuardSettings).GetProperties().Where(x => x.PropertyType == typeof(int) || x.PropertyType == typeof(bool) || x.PropertyType == typeof(string)).Select(x => x.Name).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+            var properties = typeof(PowerGuardSettings).GetProperties().Where(x => x.PropertyType == typeof(int) || x.PropertyType == typeof(bool) || x.PropertyType == typeof(string) || x.PropertyType == typeof(UpdateCheck)).Select(x => x.Name).OrderBy(x => x, StringComparer.Ordinal).ToArray();
             CollectionAssert.AreEqual(properties, SettingCatalog.All.Select(x => x.Key).OrderBy(x => x, StringComparer.Ordinal).ToArray());
             foreach (var definition in SettingCatalog.All.Where(x => x.Kind == SettingKind.Number))
                 Assert.IsTrue(definition.Minimum <= definition.DefaultNumber && definition.DefaultNumber <= definition.Maximum, definition.Key);

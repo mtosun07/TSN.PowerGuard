@@ -65,6 +65,13 @@
                             </StackPanel>
                         </DockPanel>
                         <DockPanel Margin="0,0,0,12">
+                            <ComboBox x:Name="_updateCheckCombo" DockPanel.Dock="Right" Width="180" VerticalAlignment="Top" Margin="18,0,0,0" AutomationProperties.Name="{l:Text setting.UpdateCheck.label}" />
+                            <StackPanel>
+                                <TextBlock Text="{l:Text setting.UpdateCheck.label}" TextWrapping="Wrap" />
+                                <TextBlock Style="{StaticResource HelpText}" Text="{l:Text setting.UpdateCheck.help}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,12">
                             <CheckBox x:Name="_beepCheck" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="18,2,0,0" AutomationProperties.Name="{l:Text setting.BeepEnabled.label}" />
                             <StackPanel>
                                 <TextBlock Text="{l:Text setting.BeepEnabled.label}" TextWrapping="Wrap" />

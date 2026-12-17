@@ -51,6 +51,7 @@ namespace TSN.PowerGuard
                 if (e.Button == MouseButtons.Left)
                     open();
             };
+            _icon.BalloonTipClicked += OnNoticeClicked;
             _session.StatusChanged += OnChanged;
             _session.SettingsChanged += OnChanged;
             Refresh();
@@ -71,6 +72,7 @@ namespace TSN.PowerGuard
         private const string _separator = ": ";
         private const string _ellipsis = "...";
         private const int _maximumTextLength = 63;
+        private const int _noticeMilliseconds = 10000;
 
         private static readonly Color _offColor = Color.FromArgb(110, 118, 129);
         private static readonly Color _normalColor = Color.FromArgb(46, 125, 50);
@@ -90,6 +92,7 @@ namespace TSN.PowerGuard
         private readonly Font _openFont;
         private readonly ContextMenuStrip _menu;
         private readonly NotifyIcon _icon;
+        private Action _noticeClicked;
 
 
 
@@ -138,6 +141,7 @@ namespace TSN.PowerGuard
             _icon.Text = text.Length > _maximumTextLength ? text.Substring(0, _maximumTextLength - _ellipsis.Length) + _ellipsis : text;
         }
         private void OnChanged(object sender, EventArgs e) => Refresh();
+        private void OnNoticeClicked(object sender, EventArgs e) => _noticeClicked?.Invoke();
 
         private static Icon ToIcon(Bitmap bitmap)
         {
@@ -225,8 +229,17 @@ namespace TSN.PowerGuard
             }
         }
 
+        /// <summary>Shows a notice next to the icon. Clicking it runs <paramref name="clicked"/>.</summary>
+        /// <param name="text">The text of the notice.</param>
+        /// <param name="clicked">What to do when the notice is clicked.</param>
+        public void ShowNotice(string text, Action clicked)
+        {
+            _noticeClicked = clicked;
+            _icon.ShowBalloonTip(_noticeMilliseconds, _session.Translator[_nameKey], text, ToolTipIcon.Info);
+        }
         public void Dispose()
         {
+            _icon.BalloonTipClicked -= OnNoticeClicked;
             _session.StatusChanged -= OnChanged;
             _session.SettingsChanged -= OnChanged;
             _icon.Visible = false;

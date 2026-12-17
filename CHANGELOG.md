@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] - 2026-12-17
+
+### Added
+
+- **Check for a new version** (`UpdateCheck`, in **Settings** → **General**): the application looks for a new version on its own at every start (default) or once a week, and announces each new version once in the notification area; clicking the notice opens the **About** tab, where the update can be installed. It can be turned off. Only administrators are asked and see the notice, and nothing is downloaded until the update is installed. The time of the last check and the last announced version are kept per user in `%LOCALAPPDATA%\TSN.PowerGuard\update.json`.
+- README section **Before relying on it**, with a trial of the program on the own setup.
+
+### Changed
+
+- A pause given for a false alarm in a warning ends as soon as a watched device confirms mains power again (`PG1051`). Before, it lasted its full time (60 minutes by default), so that a real outage soon after, for example after a modem restart, was not acted upon. Pauses given on **Home** or in the notification area still last their full time.
+- If the computer is still running and no watched device responds after a shutdown or hibernation was requested (2 minutes, or 30 seconds when Windows refused the shutdown), the outage count no longer starts again: the shutdown is requested again at once, programs are closed by force even when **Force programs to close** is off, and hibernation is not tried again (`PG1050`).
+- An unexpected error in a check no longer stops the power or the internet watcher: it is logged once (`PG1052`, `PG2109`) and the check is repeated shortly.
+- The README explains what the UPS runtime is used for and that the startup delay is not part of the warning in **Settings**.
 ## [2.3.2] - 2026-12-17
 
 ### Fixed
@@ -114,6 +127,7 @@ First public release.
 - English and Turkish user interface with separate language files.
 - Setup program in English and Turkish for Windows 7 SP1, Windows 8.1, Windows 10 and Windows 11.
 
+[2.4.0]: ../../releases/tag/v2.4.0
 [2.3.2]: ../../releases/tag/v2.3.2
 [2.3.1]: ../../releases/tag/v2.3.1
 [2.3.0]: ../../releases/tag/v2.3.0

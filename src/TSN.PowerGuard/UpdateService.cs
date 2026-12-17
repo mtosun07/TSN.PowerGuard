@@ -10,8 +10,9 @@ using TSN.PowerGuard.Updates;
 namespace TSN.PowerGuard
 {
     /// <summary>
-    /// Manually triggered GitHub Releases checker and SHA-256-verified installer launcher running in the user's
-    /// desktop session. Never performs unsolicited background network requests.
+    /// GitHub Releases checker and SHA-256-verified installer launcher running in the user's
+    /// desktop session. It is used by the About tab and by <see cref="UpdateNotifier"/>; it never downloads anything
+    /// unless the user asks for the installation.
     /// </summary>
     internal sealed class UpdateService : IDisposable
     {

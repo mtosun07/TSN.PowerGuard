@@ -19,6 +19,7 @@ namespace TSN.PowerGuard.Monitoring
         private const string _powerPausedUntilKey = "PowerPausedUntil";
         private const string _internetPausedUntilKey = "InternetPausedUntil";
         private const string _bootTimeKey = "BootTime";
+        private const string _powerPauseEndsWithPowerKey = "PowerPauseEndsWithPower";
         private const string _wokenAdaptersKey = "WokenAdapters";
         private const string _metricOverrideKey = "MetricOverride";
         private const string _temporarySuffix = ".tmp";
@@ -44,13 +45,14 @@ namespace TSN.PowerGuard.Monitoring
             var savedBootTime = ToTime(json[_bootTimeKey]);
             return pausedUntil.HasValue && savedBootTime.HasValue && (savedBootTime.Value - bootTime.ToUniversalTime()).Duration() <= _bootTolerance && pausedUntil.Value > now.ToUniversalTime() ? pausedUntil.Value - now.ToUniversalTime() : (TimeSpan?)null;
         }
+        private static bool EndsWithPower(JsonValue json) => json != null && json[_powerPauseEndsWithPowerKey] != null && json[_powerPauseEndsWithPowerKey].TryGetBoolean(out var value) && value;
         private static WokenAdapterRecord[] ExtractWoken(JsonValue json)
         {
             if (json == null || json[_wokenAdaptersKey] == null || !json[_wokenAdaptersKey].IsArray)
                 return Array.Empty<WokenAdapterRecord>();
             return json[_wokenAdaptersKey].Items.Where(x => x.IsObject).Select(WokenAdapterRecord.FromJson).Where(x => x != null).Distinct().ToArray();
         }
-        private static void WriteAtomic(string path, DateTime? powerPausedUntil, DateTime? internetPausedUntil, DateTime? bootTime, IReadOnlyList<WokenAdapterRecord> wokenAdapters, MetricOverrideRecord metricOverride)
+        private static void WriteAtomic(string path, DateTime? powerPausedUntil, bool powerPauseEndsWithPower, DateTime? internetPausedUntil, DateTime? bootTime, IReadOnlyList<WokenAdapterRecord> wokenAdapters, MetricOverrideRecord metricOverride)
         {
             var hasPauses = (powerPausedUntil.HasValue || internetPausedUntil.HasValue) && bootTime.HasValue;
             var hasWoken = wokenAdapters != null && wokenAdapters.Count > 0;
@@ -64,6 +66,8 @@ namespace TSN.PowerGuard.Monitoring
             var members = new List<KeyValuePair<string, JsonValue>>();
             if (powerPausedUntil.HasValue)
                 members.Add(new KeyValuePair<string, JsonValue>(_powerPausedUntilKey, JsonValue.FromString(FormatTime(powerPausedUntil.Value))));
+            if (powerPausedUntil.HasValue && powerPauseEndsWithPower)
+                members.Add(new KeyValuePair<string, JsonValue>(_powerPauseEndsWithPowerKey, JsonValue.FromBoolean(true)));
             if (internetPausedUntil.HasValue)
                 members.Add(new KeyValuePair<string, JsonValue>(_internetPausedUntilKey, JsonValue.FromString(FormatTime(internetPausedUntil.Value))));
             if (bootTime.HasValue && hasPauses)
@@ -102,6 +106,24 @@ namespace TSN.PowerGuard.Monitoring
                     return null;
                 }
         }
+        /// <summary>Reads whether the saved power watcher pause was given for a false alarm and therefore ends when mains power is confirmed again.</summary>
+        /// <param name="path">The path of the state file.</param>
+        /// <returns><see langword="true"/> if the saved pause ends when mains power is confirmed; otherwise <see langword="false"/>.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="path"/> is <see langword="null"/>.</exception>
+        public static bool LoadPowerPauseEndsWithPower(string path)
+        {
+            if (path == null)
+                throw new ArgumentNullException(nameof(path));
+            lock (_gate)
+                try
+                {
+                    return EndsWithPower(ReadObject(path));
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    return false;
+                }
+        }
         /// <summary>Reads the remaining duration of the internet watcher pause.</summary>
         /// <param name="path">The path of the state file.</param>
         /// <param name="now">The current time.</param>
@@ -127,8 +149,9 @@ namespace TSN.PowerGuard.Monitoring
         /// <param name="powerPausedUntil">The power watcher pause end time, or <see langword="null"/>.</param>
         /// <param name="internetPausedUntil">The internet watcher pause end time, or <see langword="null"/>.</param>
         /// <param name="bootTime">The time at which the computer started.</param>
+        /// <param name="powerPauseEndsWithPower"><see langword="true"/> if the power watcher pause was given for a false alarm and ends when mains power is confirmed again.</param>
         /// <exception cref="ArgumentNullException"><paramref name="path"/> is <see langword="null"/>.</exception>
-        public static void SavePauses(string path, DateTime? powerPausedUntil, DateTime? internetPausedUntil, DateTime bootTime)
+        public static void SavePauses(string path, DateTime? powerPausedUntil, DateTime? internetPausedUntil, DateTime bootTime, bool powerPauseEndsWithPower = false)
         {
             if (path == null)
                 throw new ArgumentNullException(nameof(path));
@@ -138,7 +161,7 @@ namespace TSN.PowerGuard.Monitoring
                     var existing = ReadObject(path);
                     var woken = ExtractWoken(existing);
                     var metric = existing != null ? MetricOverrideRecord.FromJson(existing[_metricOverrideKey]) : null;
-                    WriteAtomic(path, powerPausedUntil, internetPausedUntil, bootTime, woken, metric);
+                    WriteAtomic(path, powerPausedUntil, powerPauseEndsWithPower, internetPausedUntil, bootTime, woken, metric);
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
@@ -178,7 +201,7 @@ namespace TSN.PowerGuard.Monitoring
                     var internetPause = existing != null ? ToTime(existing[_internetPausedUntilKey]) : (DateTime?)null;
                     var bootTime = existing != null ? ToTime(existing[_bootTimeKey]) : (DateTime?)null;
                     var metric = existing != null ? MetricOverrideRecord.FromJson(existing[_metricOverrideKey]) : null;
-                    WriteAtomic(path, powerPause, internetPause, bootTime, adapters, metric);
+                    WriteAtomic(path, powerPause, EndsWithPower(existing), internetPause, bootTime, adapters, metric);
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
@@ -223,7 +246,7 @@ namespace TSN.PowerGuard.Monitoring
                     var internetPause = existing != null ? ToTime(existing[_internetPausedUntilKey]) : (DateTime?)null;
                     var bootTime = existing != null ? ToTime(existing[_bootTimeKey]) : (DateTime?)null;
                     var woken = ExtractWoken(existing);
-                    WriteAtomic(path, powerPause, internetPause, bootTime, woken, record);
+                    WriteAtomic(path, powerPause, EndsWithPower(existing), internetPause, bootTime, woken, record);
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {

@@ -129,8 +129,12 @@ namespace TSN.PowerGuard.Views
                 ShowCopyStatus("✖ " + _session.Translator["about.copyFailed"], _alarmBrush);
             }
         }
-        private async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
+        private void OnCheckUpdatesClick(object sender, RoutedEventArgs e) => CheckForUpdates();
+        /// <summary>Looks for a new version, as the button of the update card does.</summary>
+        public async void CheckForUpdates()
         {
+            if (!_checkUpdatesButton.IsEnabled || !_session.CanChange)
+                return;
             _updateCancellation?.Cancel();
             _updateCancellation?.Dispose();
             _updateCancellation = new CancellationTokenSource();

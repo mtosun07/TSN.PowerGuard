@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Windows;
 using TSN.PowerGuard.Localization;
+using TSN.PowerGuard.Updates;
 using TSN.PowerGuard.Views;
 
 namespace TSN.PowerGuard
@@ -20,6 +21,7 @@ namespace TSN.PowerGuard
         private const string _trayArgument = "--tray";
         private const string _instanceName = @"Local\TSN.PowerGuard.Application";
         private const string _showName = @"Local\TSN.PowerGuard.Application.Show";
+        private const string _updateNoticeKey = "tray.updateAvailable";
 
         private Mutex _instance;
         private EventWaitHandle _show;
@@ -27,6 +29,7 @@ namespace TSN.PowerGuard
         private AppSession _session;
         private AlertCoordinator _alerts;
         private TrayIcon _tray;
+        private UpdateNotifier _updateNotifier;
         private ManagerWindow _manager;
 
         internal static Translator Texts => ((App)Current)._session.Translator;
@@ -45,6 +48,11 @@ namespace TSN.PowerGuard
                 _manager.WindowState = WindowState.Normal;
             _manager.Activate();
         }
+        private void AnnounceUpdate(ReleaseAssetInfo release) => _tray?.ShowNotice(_session.Translator.Format(_updateNoticeKey, ReleaseChecker.FormatVersion(release.Version)), () =>
+        {
+            ShowManager();
+            _manager?.ShowUpdate();
+        });
         private void OnManagerClosed(object sender, EventArgs e)
         {
             _manager = null;
@@ -82,6 +90,7 @@ namespace TSN.PowerGuard
             _session = new AppSession(Dispatcher);
             _alerts = new AlertCoordinator(_session);
             _tray = new TrayIcon(_session, ShowManager, EndApplication);
+            _updateNotifier = new UpdateNotifier(_session, AnnounceUpdate);
             _showWait = ThreadPool.RegisterWaitForSingleObject(_show, (state, timedOut) => Dispatcher.BeginInvoke(new Action(ShowManager)), null, Timeout.Infinite, false);
             _session.Start();
             if (!trayOnly)
@@ -104,6 +113,8 @@ namespace TSN.PowerGuard
             _showWait = null;
             _manager?.Dispose();
             _manager = null;
+            _updateNotifier?.Dispose();
+            _updateNotifier = null;
             _tray?.Dispose();
             _tray = null;
             _alerts?.Dispose();

@@ -196,6 +196,14 @@ namespace TSN.PowerGuard.Views
         }
         /// <summary>Closes without asking about unsaved changes from now on, so that Windows can shut down.</summary>
         public void SkipQuestions() => _skipsQuestions = true;
+        /// <summary>Opens the About tab and looks for the new version there, so that it can be installed.</summary>
+        public void ShowUpdate()
+        {
+            if (!ReferenceEquals(_currentTab, _aboutTab) && !TryLeaveCurrentTab(false))
+                return;
+            ShowTab(_aboutTab);
+            _about.CheckForUpdates();
+        }
         public void Dispose()
         {
             _session.SaveCompleted -= OnSaveCompleted;

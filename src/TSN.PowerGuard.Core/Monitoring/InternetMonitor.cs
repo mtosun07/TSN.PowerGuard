@@ -50,6 +50,7 @@ namespace TSN.PowerGuard.Monitoring
 
         private static readonly int[] _backoffMinutes = { 1, 5, 15 };
         private static readonly TimeSpan _minimumDelay = TimeSpan.FromMilliseconds(100);
+        private static readonly TimeSpan _errorRetry = TimeSpan.FromSeconds(10);
         private static readonly TimeSpan _recheckDelay = TimeSpan.FromSeconds(3);
         private static readonly TimeSpan _deferredScanRetry = TimeSpan.FromSeconds(1);
         private static readonly TimeSpan _scanWait = TimeSpan.FromSeconds(4);
@@ -73,6 +74,7 @@ namespace TSN.PowerGuard.Monitoring
         private string _stateArgument;
         private string _activeNetworkName;
         private bool _started;
+        private string _lastError;
         private bool _onBackupNetwork;
         private bool _offlineLogged;
         private bool _wasPaused;
@@ -487,7 +489,25 @@ namespace TSN.PowerGuard.Monitoring
 
         /// <summary>Performs one step of the internet watcher and returns the delay until the next step.</summary>
         /// <returns>The wait before the next step.</returns>
+        /// <remarks>An unexpected error in a step is logged once (until a step succeeds again) and the step is repeated after a short wait.</remarks>
         public TimeSpan Tick()
+        {
+            try
+            {
+                var delay = TickCore();
+                _lastError = null;
+                return delay;
+            }
+            catch (Exception ex) when (!(ex is OutOfMemoryException))
+            {
+                var error = ex.GetType().Name + ": " + ex.Message;
+                if (!string.Equals(error, _lastError, StringComparison.Ordinal))
+                    _log.Write(EventIds.InternetWatcherError, error);
+                _lastError = error;
+                return _errorRetry;
+            }
+        }
+        private TimeSpan TickCore()
         {
             var elapsed = _clock.Elapsed;
             if (!_started)

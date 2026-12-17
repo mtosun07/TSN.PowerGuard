@@ -96,6 +96,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
         public Action<MonitorHarness> OnScan { get; set; }
         public Action<MonitorHarness> OnWake { get; set; }
         public string ShutdownError { get; set; }
+        public Exception PingFailure { get; set; }
         public bool CanHibernate { get; set; }
         public string HibernateError { get; set; }
         public int HibernateRequests { get; private set; }
@@ -173,6 +174,8 @@ namespace TSN.PowerGuard.Tests.Monitoring
         public IReadOnlyList<bool> Ping(IReadOnlyList<string> addresses, int timeoutMilliseconds, int attempts)
         {
             PingCount++;
+            if (PingFailure != null)
+                throw PingFailure;
             LastTimeout = timeoutMilliseconds;
             LastAttempts = attempts;
             return addresses.Select(x => _up.Contains(x)).ToArray();

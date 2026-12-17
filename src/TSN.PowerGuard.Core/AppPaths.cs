@@ -12,8 +12,10 @@ namespace TSN.PowerGuard
         private const string _languageFolderName = "lang";
         private const string _dataArgument = "--data";
         private const string _pipeArgument = "--pipe";
+        private const string _updateNoticeFileName = "update.json";
 
-        private static string _dataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), _dataFolderName);
+        private static readonly string _defaultDataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), _dataFolderName);
+        private static string _dataDirectory = _defaultDataDirectory;
         private static string _pipeName = IpcServer.DefaultPipeName;
 
         /// <summary>Gets the folder that holds the settings, the state and the event log; shared by all users of the computer.</summary>
@@ -34,6 +36,8 @@ namespace TSN.PowerGuard
         public static string LogFile => Path.Combine(DataDirectory, "log.txt");
         /// <summary>Gets the path under which the event log is kept after it exceeded its size limit.</summary>
         public static string OldLogFile => Path.Combine(DataDirectory, "log.old.txt");
+        /// <summary>Gets the path of the file in which the application of the signed-in user keeps when it last looked for a new version and which version it last announced. It lies in the profile of the user, or in <see cref="DataDirectory"/> when that folder is overridden.</summary>
+        public static string UpdateNoticeFile => string.Equals(_dataDirectory, _defaultDataDirectory, StringComparison.OrdinalIgnoreCase) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), _dataFolderName, _updateNoticeFileName) : Path.Combine(_dataDirectory, _updateNoticeFileName);
         /// <summary>Gets the folder that holds the language files; it lies next to the program files.</summary>
         public static string LanguageDirectory => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, _languageFolderName);
 
@@ -61,8 +65,7 @@ namespace TSN.PowerGuard
             var parts = new List<string>();
             if (IsCustomPipe)
                 parts.Add(_pipeArgument + " " + Quote(_pipeName));
-            var defaultData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), _dataFolderName);
-            if (!string.Equals(_dataDirectory, defaultData, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(_dataDirectory, _defaultDataDirectory, StringComparison.OrdinalIgnoreCase))
                 parts.Add(_dataArgument + " " + Quote(_dataDirectory));
             return string.Join(" ", parts);
         }

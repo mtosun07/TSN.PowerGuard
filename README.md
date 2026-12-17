@@ -30,11 +30,12 @@ With the default **Balanced** settings (`90 s` wait / `60 s` countdown):
 2. If still no signal is found and the optional **Temporarily turn on closed connections** setting is on, disabled physical adapters or software-off Wi-Fi radios are opened briefly and restored afterwards (without turning off Airplane Mode on Windows 8.1 and later).
 3. At least one full check must finish, and no signal is seen for **90 seconds** → a full-screen warning appears in the signed-in user's session, with short beeps at normal volume.
 4. The warning lasts **60 seconds**. During this time the user can:
-   - **report a false alarm:** the warning and the shutdown are paused for a chosen number of minutes. The devices are still watched. A pause ends when its time is up or when the computer restarts, whichever comes first; the outage count then starts from zero;
+   - **report a false alarm:** the warning and the shutdown are paused for a chosen number of minutes. The devices are still watched. The pause ends as soon as a watched device confirms mains power again (`PG1051`), for example when a modem that was restarting is back, so that a real outage later on is acted upon. Otherwise it ends when its time is up or when the computer restarts, whichever comes first; the outage count then starts from zero;
    - **choose "I will shut down myself":** the countdown and the beeps stop and the warning becomes a small window in the bottom-right corner of the screen, so that open work can be saved first. The small window can be moved and minimized, and it closes by itself when the power returns. While the outage goes on, the full warning with its countdown comes back every **2 minutes** (`ManualReminderSeconds`), counted from the choice or from closing the small window, also when the small window is still open. Each reminder can be answered in the same way; a reminder that nobody answers ends in a shutdown, so a forgotten shutdown cannot drain the UPS battery. See [Reminders](#reminders-after-i-will-shut-down-myself);
    - **shut the computer down at once.**
 5. If any watched device gives a positive signal during the warning, the shutdown is cancelled.
 6. Otherwise the computer shuts down cleanly. By default, programs that block the shutdown are closed by force, so that the shutdown cannot stall while the battery runs down. With **Hibernate instead of shutting down** (off by default), the computer hibernates instead; see [Hibernation](#hibernation).
+7. If the computer is still running and no watched device responds 2 minutes after the shutdown or hibernation was requested (30 seconds if Windows refused to start the shutdown), the outage count does not start again: the shutdown is requested again at once, programs are closed by force even when **Force programs to close** is off, and hibernation is not tried again (`PG1050`).
 
 **Shutdown at the UPS limit (optional, off by default):** after "I will shut down myself", the computer can still be shut down shortly before the UPS runtime is used up. A final warning with a countdown is shown first. It can be stopped; the UPS limit is then no longer applied during that outage.
 
@@ -53,6 +54,7 @@ With the default **Balanced** settings (`90 s` wait / `60 s` countdown):
 - If hibernation is not available, the computer is shut down instead (`PG2013`). If Windows does not start it, the computer is also shut down (`PG2014`). A successful start is logged as `PG2012`.
 - Writing the memory to the disk takes longer than a shutdown, especially on a hard disk and with much memory in use. Leave enough UPS time for it (see [Measuring the UPS runtime](#measuring-the-ups-runtime)), and try it once on battery.
 - After the computer resumes, the outage count and the shutdown wait start again from zero, and the startup protection applies.
+- If the computer is still running 2 minutes after hibernation was started and no watched device responds, it is shut down instead (`PG1050`).
 
 **Internet watcher and "On backup network":** when **Switch to next network when internet drops** is turned on, PowerGuard tries networks with signal in **My Networks** from top to bottom (for wired Ethernet connections, by temporarily raising IPv4 interface priority and restoring it automatically). Once internet works, PowerGuard **never returns automatically** to an earlier network when that network recovers, and never leaves a working network selected by the user. When internet runs on a non-first entry in **My Networks**, the window and notification area icon indicate **On backup network**. Internet reachability does not confirm mains power, and network switching never delays power checks.
 
@@ -89,10 +91,11 @@ A backup device or internet link is only useful during a power cut if it keeps w
 - An application in the notification area of every signed-in user shows the state with distinct icon shapes and hosts the manager window and the warnings. When the computer is on a backup internet network, both the window and tray icon show **On backup network**.
 - Settings and pauses can be changed only by administrators; every signed-in user sees the state and can answer a warning.
 - Guided 3-step first-run setup wizard with live **Try now** checks.
-- Manager window with six tabs (**Home**, **My Devices**, **My Networks**, **History**, **Settings** with collapsible **Advanced**, and **About** with versions, license, terms, privacy and a manually triggered GitHub Releases update checker with SHA-256 verification).
+- Manager window with six tabs (**Home**, **My Devices**, **My Networks**, **History**, **Settings** with collapsible **Advanced**, and **About** with versions, license, terms, privacy and a GitHub Releases update checker with SHA-256 verification).
+- A notice in the notification area when a new version is published, checked at every start of the application (default), once a week, or never (`UpdateCheck`). It is shown to administrators only; nothing is downloaded until the update is installed from the **About** tab.
 - Event log with a fixed ID for every event type (`PG1001`–`PG2201`), test mode, lossless 1.0 settings migration (`config.v1.bak.json`), and instant configuration reloads.
 - Multilingual user interface (English and Turkish included). The language follows the system language when a language file exists for it, otherwise English.
-- Written in C# for .NET Framework 4.8 (WPF) with Windows Native Wifi, IP Helper, SetupAPI, and Radio Management APIs: no third-party runtime libraries. Network traffic is limited to the local network (pings, Wi-Fi scans, address sweeps and device name lookups), configured external IP address probes while the internet watcher is enabled, and optional HTTPS requests to GitHub Releases only when the user manually clicks **Check for updates**; see [Privacy](#privacy).
+- Written in C# for .NET Framework 4.8 (WPF) with Windows Native Wifi, IP Helper, SetupAPI, and Radio Management APIs: no third-party runtime libraries. Network traffic is limited to the local network (pings, Wi-Fi scans, address sweeps and device name lookups), configured external IP address probes while the internet watcher is enabled, and HTTPS requests to GitHub Releases for the update check (automatic as set in `UpdateCheck`, or when **Check for updates** is clicked); see [Privacy](#privacy).
 
 ## Requirements
 
@@ -138,7 +141,7 @@ On first start, the default gateway is pre-populated and the 3-step setup wizard
 6. Under **My Devices**, select each device and click **Test now**. Confirm that turning off a monitored device in **Test mode** shows the outage warning after a full check completes without shutting down.
 7. When everything behaves as expected, turn off **Test mode** and save.
 
-A final check with real power: unplug the UPS from the wall and confirm that the computer shuts down within the expected time.
+A final check with real power: unplug the UPS from the wall and confirm that the computer shuts down within the expected time. The full trial is described under [Before relying on it](#before-relying-on-it).
 
 **Remote desktop:** switching networks drops remote desktop connections for a few seconds until the new network connects.
 
@@ -154,6 +157,22 @@ A UPS without a data connection cannot report how long its battery lasts, and th
 
 The margin covers the shutdown itself (or hibernation, which takes longer), a warmer or colder room, and the ageing of the battery. Measure again every year or two, and after replacing the battery. **Settings** shows a warning when the wait, the warning countdown and about 60 seconds for the shutdown together are longer than the UPS runtime.
 
+What the UPS runtime is used for: the normal shutdown does **not** depend on it; it follows the wait and the countdown. The runtime is used for the warning in **Settings** and for **Shut down at the UPS limit** after "I will shut down myself". After startup, after resuming from sleep or after the network is turned on again, protection may wait up to the startup delay (`ArmAfterSeconds`, default `120 s`) before the outage count starts, and that warning does not include it. With the default values, an outage that is already going on when the computer wakes up is acted upon after about 4.5 minutes, plus the shutdown itself.
+
+## Before relying on it
+
+Building and unit tests cannot show that PowerGuard works with a given UPS, modem and Wi-Fi adapter. Before relying on it, try it once on your own setup:
+
+1. Watch at least two independent devices that are **not** on the UPS, for example the modem and a repeater, so that one restarting device does not look like an outage.
+2. Turn on **Test mode**, then unplug **every watched device** (not the computer) from the wall, for example the power strip of the modem and the repeater. The **History** tab should show `PG2007`, then the warning (`PG1031`) and, at the end of the countdown, `PG1036` instead of a shutdown. Plug the devices back in.
+3. Restart the modem from its own menu or button and watch what happens. If the restart takes longer than the wait, a warning appears: choose the **Cautious** timing or add a second device.
+4. With **Test mode** off, turn the computer's Wi-Fi off and on again and check that the checks are suspended instead of a warning (`PG1020`, then `PG1021`). In **Test mode** a closed connection is treated as an outage on purpose, so this step only means something with it off.
+5. Measure the UPS runtime as described above.
+6. If **Hibernate instead of shutting down** is used, try one real hibernation on the battery: turn off **Test mode**, unplug the UPS and let PowerGuard hibernate the computer.
+7. Finally, with **Test mode** off and open work saved, unplug the UPS from the wall and confirm that the computer shuts down within the expected time.
+
+Repeat the test after changing the modem, the network or the UPS battery.
+
 ## Witness and dependent devices
 
 Every mains-powered device belongs under **My Devices**. Any positive signal confirms power is on.
@@ -168,6 +187,7 @@ Every mains-powered device belongs under **My Devices**. Any positive signal con
 | Setting | Key | Default | Description |
 |---|---|---|---|
 | Language | `Language` | Automatic | Interface and log language |
+| Check for a new version | `UpdateCheck` | `1` (at every start) | `1`: at every start of the application, `2`: once a week, `0`: off. A new version is announced once in the notification area, to administrators only |
 | Setup wizard done | `WizardCompleted` | Off | Marks whether initial setup has been completed |
 | Power watcher on | `PowerWatcherEnabled` | On | Turns power outage detection and automatic shutdown on or off |
 | Internet watcher on | `InternetWatcherEnabled` | On | Watches external internet connectivity independently |
@@ -251,6 +271,9 @@ The description is written in the language selected at that moment, so the file 
 | PG1047 | Computer resumed from sleep |
 | PG1048 | Shutdown could not be started |
 | PG1049 | Shutdown requested by the user |
+| PG1050 | Still running after the shutdown was requested; shutting down again with programs forced to close |
+| PG1051 | Mains power confirmed again; the pause given for a false alarm ended |
+| PG1052 | Unexpected error in the power watcher; the check is repeated shortly |
 | PG2001 | Mains power confirmed via Wi-Fi broadcast while network probing was unavailable |
 | PG2002 | Wi-Fi scan access denied by Windows location permissions |
 | PG2003 | Temporarily turning on closed connection(s) to check for power signals |
@@ -273,6 +296,7 @@ The description is written in the language selected at that moment, so the file 
 | PG2106 | No configured network has internet access; backing off |
 | PG2107 | Internet watcher paused |
 | PG2108 | Temporary wired network priority restored |
+| PG2109 | Unexpected error in the internet watcher; the check is repeated shortly |
 | PG2201 | Settings from version 1.0 backed up and migrated to version 2.0 |
 
 ## Files
@@ -287,7 +311,8 @@ The description is written in the language selected at that moment, so the file 
 | `%ProgramData%\TSN.PowerGuard\config.json` | Settings (version 2 schema; `config.v1.bak.json` backup if migrated) |
 | `%ProgramData%\TSN.PowerGuard\log.txt`, `log.old.txt` | Event log (local time, `yyyy-MM-dd HH:mm:ss`) |
 | `%ProgramData%\TSN.PowerGuard\devices.json` | Learned device identities (hardware address and current IP address), written only by the service |
-| `%ProgramData%\TSN.PowerGuard\state.json` | Active pauses, temporary woken adapter state, and wired metric override state |
+| `%ProgramData%\TSN.PowerGuard\state.json` | Active pauses (and whether a pause ends when power returns), temporary woken adapter state, and wired metric override state |
+| `%LOCALAPPDATA%\TSN.PowerGuard\update.json` | Per user: the time of the last automatic update check and the last announced version |
 
 The data folder can be read by every user and written only by the system and by administrators. The application talks to the service over a local named pipe that cannot be reached from the network; who may do what is described under [Security model](#security-model).
 
@@ -305,7 +330,7 @@ Key lookups and language-code comparisons are ordinal and culture-independent, s
 
 ## Uninstall
 
-Use **Apps** (or **Programs and Features**) in Windows, and choose **TSN PowerGuard**. This stops and removes the service, the automatic start, the program folder and the shortcuts. The uninstaller asks whether the settings and the event log are to be removed as well; they are kept by default.
+Use **Apps** (or **Programs and Features**) in Windows, and choose **TSN PowerGuard**. This stops and removes the service, the automatic start, the program folder and the shortcuts. The uninstaller asks whether the settings and the event log are to be removed as well; they are kept by default. Removing them also removes the update check file of the user who runs the uninstaller; the same file of other users stays in their profiles.
 
 ## Security model
 
@@ -344,7 +369,7 @@ Warnings can be answered by everyone on purpose: the person at the computer must
 
 ### Pauses
 
-A pause lasts at most **1 week** (10080 minutes), also when it is chosen in a warning. It ends when its time is up or when the computer restarts, whichever comes first; it is kept across a restart of the service only. While the power watcher is paused, a real outage is **not** acted upon: no warning is shown and the computer is not shut down. Choose short pauses.
+A pause lasts at most **1 week** (10080 minutes), also when it is chosen in a warning. It ends when its time is up or when the computer restarts, whichever comes first; it is kept across a restart of the service only. A pause chosen in a warning (a false alarm) also ends as soon as a watched device confirms mains power again; a pause chosen on **Home** or in the notification area does not. While the power watcher is paused, a real outage is **not** acted upon: no warning is shown and the computer is not shut down. Choose short pauses.
 
 ## Building from source
 
@@ -369,7 +394,7 @@ In PowerShell:
 ```powershell
 git clone https://github.com/mtosun07/TSN.PowerGuard.git
 cd TSN.PowerGuard
-git checkout v2.3.2
+git checkout v2.4.0
 dotnet build TSN.PowerGuard.sln -c Release
 dotnet test TSN.PowerGuard.sln -c Release --no-build
 & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\TSN.PowerGuard.iss
@@ -425,7 +450,7 @@ The program makes these connections:
 
 - **Local network:** the selected devices are pinged and the Wi-Fi broadcasts in range are scanned. When a watched device whose hardware address has been learned no longer answers at its address, the program looks for it on the local network: it pings every address of the computer's subnet once, **at most 254 addresses** (on a network larger than /24, only the /24 block of the computer's own address), 64 at a time with a 500 ms timeout; no new ping is started after **10 seconds**. Windows learns the hardware addresses of the devices that way, and the device is found again by its hardware address. While the device stays missing, the sweep is repeated after 5 and 15 minutes and then at most once an hour. The same sweep runs when devices are searched in the setup wizard or in **Add device**. To find a device's name, queries are sent to the devices themselves (mDNS, UPnP) and a name query is sent to the modem; Windows is asked as well, but only when every DNS server it uses is on the local network. Whether the modem passes a query on to its own DNS server is outside the program's control.
 - **Internet check:** when on, pings to `1.1.1.1` (Cloudflare), `8.8.8.8` (Google) and `9.9.9.9` (Quad9), changeable in Settings. These servers see the public IP address of the connection; no other user information is sent.
-- **Updates:** GitHub is contacted only when **Check for updates**, or the download button that follows it, is clicked; the setup file is downloaded from GitHub's servers. GitHub sees the public IP address of the connection, the program name and the version; GitHub's own privacy terms apply. The links in the **About** tab open in the web browser.
+- **Updates:** the application of an administrator asks GitHub for the latest release on its own, at every start of the application (default) or once a week, as set in **Check for a new version** (`UpdateCheck`); with the setting off, GitHub is contacted only when **Check for updates** is clicked. The time of the last automatic check and the last announced version are kept per user in `%LOCALAPPDATA%\TSN.PowerGuard\update.json`. The setup file is downloaded from GitHub's servers only when the download button is clicked. GitHub sees the public IP address of the connection, the program name and the version; GitHub's own privacy terms apply. The links in the **About** tab open in the web browser.
 
 ## License
 

@@ -167,19 +167,50 @@ namespace TSN.PowerGuard.Tests.Monitoring
             }
         }
         [TestMethod]
-        public void Tick_ShutdownCannotBeStartedAndTheOutageContinues_ReportsItAndStartsOverAfterTheGracePeriod()
+        public void Tick_ShutdownCannotBeStartedAndTheOutageContinues_TriesAgainSoonWithoutAnotherCountAndForcesProgramsToClose()
+        {
+            var settings = CreateSettings();
+            settings.ForceCloseApplications = false;
+            using (var harness = StartOutage(settings))
+            {
+                harness.ShutdownError = "access denied";
+                harness.RunUntil(189.9);
+                CollectionAssert.AreEqual(new[] { "PG2007|3", "PG1031|90", "PG1037", "PG1048|access denied" }, harness.TakeEvents());
+                Assert.AreEqual(MonitorState.ShuttingDown, harness.Status.State);
+                harness.RunUntil(190);
+                CollectionAssert.AreEqual(new[] { "PG1050", "PG1037", "PG1048|access denied" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { false, true }, harness.ShutdownRequests);
+            }
+        }
+        [TestMethod]
+        public void Tick_HibernationStartedButTheComputerKeepsRunningWithoutPower_ShutsDownAfterTheGracePeriod()
+        {
+            var settings = CreateSettings();
+            settings.HibernateInsteadOfShutdown = true;
+            using (var harness = StartOutage(settings))
+            {
+                harness.CanHibernate = true;
+                harness.RunUntil(279.9);
+                CollectionAssert.AreEqual(new[] { "PG2007|3", "PG1031|90", "PG2012" }, harness.TakeEvents());
+                Assert.AreEqual(0, harness.ShutdownRequests.Count);
+                harness.RunUntil(280);
+                CollectionAssert.AreEqual(new[] { "PG1050", "PG1037" }, harness.TakeEvents());
+                Assert.AreEqual(1, harness.HibernateRequests);
+                CollectionAssert.AreEqual(new[] { true }, harness.ShutdownRequests);
+            }
+        }
+        [TestMethod]
+        public void Tick_CheckFailsUnexpectedly_LogsTheErrorOnceAndKeepsProtecting()
         {
             using (var harness = StartOutage(CreateSettings()))
             {
-                harness.ShutdownError = "access denied";
-                harness.RunUntil(279.9);
-                CollectionAssert.AreEqual(new[] { "PG2007|3", "PG1031|90", "PG1037", "PG1048|access denied" }, harness.TakeEvents());
+                harness.PingFailure = new InvalidOperationException("boom");
+                harness.RunUntil(60);
+                CollectionAssert.AreEqual(new[] { "PG1052|InvalidOperationException: boom" }, harness.TakeEvents());
+                harness.PingFailure = null;
+                harness.RunUntil(300);
+                Assert.AreEqual(1, harness.Count("PG1031"));
                 Assert.AreEqual(1, harness.ShutdownRequests.Count);
-                Assert.AreEqual(MonitorState.ShuttingDown, harness.Status.State);
-                harness.RunUntil(429.9);
-                CollectionAssert.AreEqual(new[] { "PG2007|3", "PG1031|90" }, harness.TakeEvents());
-                harness.RunUntil(430);
-                Assert.AreEqual(2, harness.ShutdownRequests.Count);
             }
         }
         [TestMethod]
@@ -363,6 +394,27 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 CollectionAssert.AreEqual(new[] { "PG2007|3" }, harness.TakeEvents());
                 harness.RunUntil(1090);
                 CollectionAssert.AreEqual(new[] { "PG1031|90" }, harness.TakeEvents());
+            }
+        }
+        [DataTestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public void Pause_PowerReturnsAndGoesAgain_OnlyAPauseGivenForAFalseAlarmEndsAndProtects(bool givenDuringTheWarning)
+        {
+            using (var harness = StartOutage(CreateSettings()))
+            {
+                harness.RunUntil(givenDuringTheWarning ? 110 : 50);
+                harness.Pause(TimeSpan.FromMinutes(60));
+                harness.Up.Add(_modem);
+                harness.RunUntil(200);
+                Assert.AreEqual(givenDuringTheWarning ? 1 : 0, harness.Count("PG1051"));
+                Assert.AreEqual(givenDuringTheWarning ? MonitorState.Normal : MonitorState.Paused, harness.Status.State);
+                Assert.AreEqual(givenDuringTheWarning, harness.Status.PausedUntil == null);
+                Assert.IsFalse(harness.Monitor.PauseEndsWhenPowerReturns);
+                harness.TakeEvents();
+                harness.Up.Clear();
+                harness.RunUntil(400);
+                Assert.AreEqual(givenDuringTheWarning ? 1 : 0, harness.Count("PG1031"));
             }
         }
         [TestMethod]

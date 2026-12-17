@@ -108,6 +108,8 @@ namespace TSN.PowerGuard.Views
                 case EventIds.FinalWarningShown:
                 case EventIds.ShuttingDown:
                 case EventIds.ShutdownFailed:
+                case EventIds.ShutdownRetried:
+                case EventIds.PowerWatcherError:
                 case EventIds.UpsLimitReached:
                     return "\u2716";
                 case EventIds.AllDown:
@@ -120,6 +122,7 @@ namespace TSN.PowerGuard.Views
                 case EventIds.SingleUplink:
                 case EventIds.Paused:
                 case EventIds.InternetPaused:
+                case EventIds.InternetWatcherError:
                     return "\u25B2";
                 default:
                     return "\u25CF";

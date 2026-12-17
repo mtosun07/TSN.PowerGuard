@@ -37,7 +37,8 @@ namespace TSN.PowerGuard.Configuration
             Number(nameof(PowerGuardSettings.DefaultSuppressMinutes), 1, 10080, 60),
             Toggle(nameof(PowerGuardSettings.BeepEnabled), true),
             Number(nameof(PowerGuardSettings.BeepIntervalSeconds), 1, 60, 5),
-            Number(nameof(PowerGuardSettings.LogMaxKB), 64, 10240, 1024)
+            Number(nameof(PowerGuardSettings.LogMaxKB), 64, 10240, 1024),
+            Number(nameof(PowerGuardSettings.UpdateCheck), (int)UpdateCheck.Off, (int)UpdateCheck.Weekly, (int)UpdateCheck.EveryStart)
         };
         private static readonly Dictionary<string, SettingDefinition> _byKey = _all.ToDictionary(x => x.Key, StringComparer.Ordinal);
 

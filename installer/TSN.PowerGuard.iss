@@ -263,5 +263,8 @@ begin
   end
   else if (CurUninstallStep = usPostUninstall) and not UninstallSilent then
     if MsgBox(CustomMessage('RemoveData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+    begin
       DelTree(ExpandConstant('{commonappdata}\{#DataFolder}'), True, True, True);
+      DelTree(ExpandConstant('{localappdata}\{#DataFolder}'), True, True, True);
+    end;
 end;

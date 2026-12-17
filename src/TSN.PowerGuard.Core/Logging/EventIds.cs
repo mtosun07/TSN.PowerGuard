@@ -82,6 +82,12 @@
         public const string ShutdownFailed = "PG1048";
         /// <summary>The user asked for the computer to be shut down now.</summary>
         public const string ShutdownRequested = "PG1049";
+        /// <summary>The computer is still running after a shutdown or hibernation was requested and no watched device responds; the shutdown is requested again and programs are forced to close.</summary>
+        public const string ShutdownRetried = "PG1050";
+        /// <summary>A pause given for a false alarm ended because a watched device confirmed mains power again. Value: the device names.</summary>
+        public const string PauseEndedByPower = "PG1051";
+        /// <summary>An unexpected error occurred in a step of the power watcher; the step is repeated shortly. Value: the error.</summary>
+        public const string PowerWatcherError = "PG1052";
         /// <summary>Mains power was confirmed via a Wi-Fi broadcast while network probing was unavailable. Value: the device names.</summary>
         public const string WifiSignalConfirmed = "PG2001";
         /// <summary>Wi-Fi scan access was denied by Windows location permissions.</summary>
@@ -126,6 +132,8 @@
         public const string InternetPaused = "PG2107";
         /// <summary>Temporary wired network priority override was restored.</summary>
         public const string InternetMetricRestored = "PG2108";
+        /// <summary>An unexpected error occurred in a step of the internet watcher; the step is repeated shortly. Value: the error.</summary>
+        public const string InternetWatcherError = "PG2109";
         /// <summary>Settings from version 1.0 were backed up and migrated to version 2.0.</summary>
         public const string SettingsMigrated = "PG2201";
     }

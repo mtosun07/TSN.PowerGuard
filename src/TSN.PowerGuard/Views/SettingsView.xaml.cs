@@ -36,6 +36,7 @@ namespace TSN.PowerGuard.Views
         private const string _labelKey = "setting.{0}.label";
         private const string _helpKey = "setting.{0}.help";
         private const string _automaticLanguageKey = "lang.auto";
+        private const string _updateCheckOptionKey = "setting.UpdateCheck.{0}";
         private const string _normalBrush = "NormalBrush";
         private const string _attentionBrush = "AttentionBrush";
         private const string _alarmBrush = "AlertBrush";
@@ -46,6 +47,7 @@ namespace TSN.PowerGuard.Views
         private static readonly HashSet<string> _primaryKeys = new HashSet<string>(StringComparer.Ordinal)
         {
             nameof(PowerGuardSettings.Language),
+            nameof(PowerGuardSettings.UpdateCheck),
             nameof(PowerGuardSettings.WizardCompleted),
             nameof(PowerGuardSettings.PowerWatcherEnabled),
             nameof(PowerGuardSettings.InternetWatcherEnabled),
@@ -85,6 +87,9 @@ namespace TSN.PowerGuard.Views
             _languageCombo.SelectedValuePath = nameof(KeyValuePair<string, string>.Key);
             _languageCombo.DisplayMemberPath = nameof(KeyValuePair<string, string>.Value);
             _languageCombo.ItemsSource = new[] { new KeyValuePair<string, string>(PowerGuardSettings.AutomaticLanguage, translator[_automaticLanguageKey]) }.Concat(Translator.GetAvailableLanguages(AppPaths.LanguageDirectory).Select(x => new KeyValuePair<string, string>(x.Code, x.Name))).ToArray();
+            _updateCheckCombo.SelectedValuePath = nameof(KeyValuePair<UpdateCheck, string>.Key);
+            _updateCheckCombo.DisplayMemberPath = nameof(KeyValuePair<UpdateCheck, string>.Value);
+            _updateCheckCombo.ItemsSource = new[] { UpdateCheck.EveryStart, UpdateCheck.Weekly, UpdateCheck.Off }.Select(x => new KeyValuePair<UpdateCheck, string>(x, translator[string.Format(CultureInfo.InvariantCulture, _updateCheckOptionKey, x)])).ToArray();
         }
         private void BuildAdvancedEditors()
         {
@@ -122,6 +127,7 @@ namespace TSN.PowerGuard.Views
                 _outageSecondsBox.Text = settings.OutageSeconds.ToString(CultureInfo.InvariantCulture);
                 _warningSecondsBox.Text = settings.WarningSeconds.ToString(CultureInfo.InvariantCulture);
                 _languageCombo.SelectedValue = settings.Language;
+                _updateCheckCombo.SelectedValue = settings.UpdateCheck;
                 _beepCheck.IsChecked = settings.BeepEnabled;
                 _testModeCheck.IsChecked = settings.TestMode;
                 _probeAddressesBox.Text = string.Join(", ", settings.InternetProbeAddresses);
@@ -141,6 +147,8 @@ namespace TSN.PowerGuard.Views
         private PowerGuardSettings CollectSettings(PowerGuardSettings settings)
         {
             settings.Language = (_languageCombo.SelectedValue as string) ?? PowerGuardSettings.AutomaticLanguage;
+            if (_updateCheckCombo.SelectedValue is UpdateCheck updateCheck)
+                settings.UpdateCheck = updateCheck;
             settings.BeepEnabled = _beepCheck.IsChecked == true;
             settings.TestMode = _testModeCheck.IsChecked == true;
             if (int.TryParse(_upsMinutesBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes))

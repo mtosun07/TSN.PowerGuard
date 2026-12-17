@@ -229,6 +229,12 @@ namespace TSN.PowerGuard.Configuration
             get => _numbers[nameof(BeepIntervalSeconds)];
             set => SetNumber(nameof(BeepIntervalSeconds), value);
         }
+        /// <summary>Gets or sets when the application looks for a new version on its own. Values outside <see cref="Configuration.UpdateCheck"/> are limited to its range.</summary>
+        public UpdateCheck UpdateCheck
+        {
+            get => (UpdateCheck)_numbers[nameof(UpdateCheck)];
+            set => SetNumber(nameof(UpdateCheck), (int)value);
+        }
         /// <summary>Gets or sets the size, in kilobytes, above which the event log is rotated.</summary>
         public int LogMaxKB
         {

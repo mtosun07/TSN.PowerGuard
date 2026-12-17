@@ -84,6 +84,8 @@ namespace TSN.PowerGuard.Monitoring
         private static readonly TimeSpan _earliestForcedShutdown = TimeSpan.FromSeconds(30);
         private static readonly TimeSpan _earliestFinalWarning = TimeSpan.FromSeconds(10);
         private static readonly TimeSpan _shutdownGrace = TimeSpan.FromSeconds(120);
+        private static readonly TimeSpan _failedShutdownRetry = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan _errorRetry = TimeSpan.FromSeconds(10);
         private static readonly TimeSpan _deferredScanRetry = TimeSpan.FromSeconds(1);
         private static readonly TimeSpan[] _sweepIntervals = { TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(60) };
 
@@ -132,7 +134,12 @@ namespace TSN.PowerGuard.Monitoring
         private bool _wifiConfirmedOnly;
         private bool _keptOpenLogged;
         private bool _wakeAttemptedInCycle;
+        private bool _pauseEndsWithPower;
+        private volatile bool _publishedPauseEndsWithPower;
+        private bool _retryShutdown;
+        private string _lastError;
         private CheckPhase _checkPhase;
+        private TimeSpan _shutdownWait;
         private TimeSpan _armFrom;
         private TimeSpan _phaseReadyAt;
         private DateTime _scanStartedUtc;
@@ -152,6 +159,8 @@ namespace TSN.PowerGuard.Monitoring
         private MonitorState PendingState => _warningDeadline.HasValue ? MonitorState.Warning : _downSince.HasValue ? MonitorState.AllDown : _armed ? MonitorState.Checking : _unknownNetworkName.Length > 0 ? MonitorState.UnknownNetwork : MonitorState.Arming;
         /// <summary>Gets the latest snapshot of the watcher.</summary>
         public MonitorStatus Status => _status;
+        /// <summary>Gets whether the current pause was given for a false alarm and therefore ends as soon as a watched device confirms mains power again. Updated together with <see cref="Status"/>.</summary>
+        public bool PauseEndsWhenPowerReturns => _publishedPauseEndsWithPower;
 
 
 
@@ -173,6 +182,7 @@ namespace TSN.PowerGuard.Monitoring
             _keptOpenLogged = false;
             _negativeChecks = 0;
             _outageLogged = false;
+            _retryShutdown = false;
         }
         private void RestoreStartupWokenAdapters()
         {
@@ -225,12 +235,14 @@ namespace TSN.PowerGuard.Monitoring
             else if (_wasPaused)
             {
                 _wasPaused = false;
+                _pauseEndsWithPower = false;
                 ResetOutage();
             }
         }
-        private void ApplyPause(TimeSpan duration, TimeSpan now)
+        private void ApplyPause(TimeSpan duration, bool endsWithPower, TimeSpan now)
         {
-            if (_warningDeadline.HasValue || _manual != null)
+            var falseAlarm = _warningDeadline.HasValue || _manual != null;
+            if (falseAlarm)
             {
                 _log.Write(EventIds.Paused);
                 ResetOutage();
@@ -238,6 +250,7 @@ namespace TSN.PowerGuard.Monitoring
             if (_settings.RestoreWokenAdapters && _wokenAdapters.Count > 0 && RestoreWokenAdaptersCore())
                 _log.Write(EventIds.AdaptersRestored);
             _pauseUntil = now + duration;
+            _pauseEndsWithPower = falseAlarm || endsWithPower;
             _wasPaused = true;
         }
         private void ApplyAnswer(AlertAnswer answer, TimeSpan now)
@@ -303,6 +316,7 @@ namespace TSN.PowerGuard.Monitoring
             _status = new MonitorStatus(time, _state, _stateArgument, _armed, _settings.PowerWatcherEnabled, _settings.TestMode, _connectedWifiProfile, _wifiLocationDenied, _wokenAdapters.Count > 0, _devices, ToLocal(_downSince, elapsed, time), ToLocal(_pauseUntil, elapsed, time), ToLocal(shutdownAt, elapsed, time), alert, shutdownAt.HasValue ? (int?)Math.Max(0, (int)Math.Ceiling((shutdownAt.Value - elapsed).TotalSeconds)) : null, _settings.HibernateInsteadOfShutdown && _shutdown.CanHibernate);
             if (_unassignedWifiName.Length > 0 && !_downSince.HasValue && alert == AlertKind.None)
                 _status = _status.WithUnassignedWifi(_unassignedWifiName, _suggestedDeviceId);
+            _publishedPauseEndsWithPower = _pauseUntil.HasValue && _pauseEndsWithPower;
             StatusChanged?.Invoke(this, EventArgs.Empty);
         }
         /// <summary>Determines whether a device could be checked now. A wired connection counts while the Wi-Fi of the computer is turned off only if the devices are, or were, reached through it.</summary>
@@ -523,10 +537,12 @@ namespace TSN.PowerGuard.Monitoring
                 _state = MonitorState.AllDown;
                 return PollInterval;
             }
+            var retry = _retryShutdown;
             _shutdownRequestedAt = now;
+            _shutdownWait = _shutdownGrace;
             _state = MonitorState.ShuttingDown;
             Publish();
-            if (_settings.HibernateInsteadOfShutdown)
+            if (_settings.HibernateInsteadOfShutdown && !retry)
             {
                 if (!_shutdown.CanHibernate)
                     _log.Write(EventIds.HibernationUnavailable);
@@ -539,8 +555,11 @@ namespace TSN.PowerGuard.Monitoring
                 }
             }
             _log.Write(EventIds.ShuttingDown);
-            if (!_shutdown.TryShutdown(_settings.ForceCloseApplications, out var error))
+            if (!_shutdown.TryShutdown(_settings.ForceCloseApplications || retry, out var error))
+            {
                 _log.Write(EventIds.ShutdownFailed, error);
+                _shutdownWait = _failedShutdownRetry;
+            }
             return PollInterval;
         }
         private void LogOutage(int deviceCount)
@@ -601,6 +620,12 @@ namespace TSN.PowerGuard.Monitoring
         {
             var up = results.Where(x => x.IsUp).ToArray();
             var upNames = string.Join(_nameSeparator, up.Select(x => x.Name));
+            if (_pauseUntil.HasValue && _pauseEndsWithPower)
+            {
+                _pauseUntil = null;
+                _pauseEndsWithPower = false;
+                _log.Write(EventIds.PauseEndedByPower, upNames);
+            }
             if (_warningDeadline.HasValue)
                 _log.Write(EventIds.RecoveredDuringWarning, upNames);
             else if (_downSince.HasValue && _outageLogged)
@@ -678,6 +703,11 @@ namespace TSN.PowerGuard.Monitoring
                 _downSince = _suspectSince ?? now;
             if (++_negativeChecks >= _negativeChecksBeforeLog)
                 LogOutage(devices.Count);
+            if (_retryShutdown && !_pauseUntil.HasValue)
+            {
+                _log.Write(EventIds.ShutdownRetried);
+                return ShutDown(now);
+            }
             if (_warningDeadline.HasValue)
             {
                 _state = MonitorState.Warning;
@@ -817,13 +847,13 @@ namespace TSN.PowerGuard.Monitoring
         {
             if (_shutdownRequestedAt.HasValue)
             {
-                if (now - _shutdownRequestedAt.Value < _shutdownGrace)
+                if (now - _shutdownRequestedAt.Value < _shutdownWait)
                 {
                     _state = MonitorState.ShuttingDown;
-                    return PollInterval;
+                    return Earliest(PollInterval, _shutdownRequestedAt.Value + _shutdownWait, now);
                 }
                 _shutdownRequestedAt = null;
-                ResetOutage();
+                _retryShutdown = true;
             }
             if (!_settings.PowerWatcherEnabled)
             {
@@ -956,9 +986,7 @@ namespace TSN.PowerGuard.Monitoring
         private static TimeSpan Earliest(TimeSpan delay, TimeSpan? moment, TimeSpan now) => moment.HasValue && moment.Value - now < delay ? moment.Value - now : delay;
         private static PowerGuardSettings Copy(PowerGuardSettings settings) => PowerGuardSettings.FromJson(settings.ToJson());
 
-        /// <summary>Performs one step of the watcher: applies the requests received since the previous step, checks the devices when it is time to, and publishes the new <see cref="Status"/>.</summary>
-        /// <returns>The time after which the next step is to be performed.</returns>
-        public TimeSpan Tick()
+        private TimeSpan TickCore()
         {
             var now = _clock.Elapsed;
             if (!_started)
@@ -980,6 +1008,26 @@ namespace TSN.PowerGuard.Monitoring
                 _state = _manual.FinalShown ? MonitorState.FinalWarning : MonitorState.Manual;
             Publish();
             return delay < _minimumDelay ? _minimumDelay : delay;
+        }
+        /// <summary>Performs one step of the watcher: applies the requests received since the previous step, checks the devices when it is time to, and publishes the new <see cref="Status"/>.</summary>
+        /// <returns>The time after which the next step is to be performed.</returns>
+        /// <remarks>An unexpected error in a step is logged once (until a step succeeds again) and the step is repeated after a short wait, so that a single failing check cannot stop the protection.</remarks>
+        public TimeSpan Tick()
+        {
+            try
+            {
+                var delay = TickCore();
+                _lastError = null;
+                return delay;
+            }
+            catch (Exception ex) when (!(ex is OutOfMemoryException))
+            {
+                var error = ex.GetType().Name + ": " + ex.Message;
+                if (!string.Equals(error, _lastError, StringComparison.Ordinal))
+                    _log.Write(EventIds.PowerWatcherError, error);
+                _lastError = error;
+                return _errorRetry;
+            }
         }
         /// <summary>Runs the watcher until cancellation is requested. A request made through another member is applied without waiting for the next check of the devices.</summary>
         /// <param name="cancellationToken">The token that stops the watcher.</param>
@@ -1006,12 +1054,17 @@ namespace TSN.PowerGuard.Monitoring
         /// <summary>Pauses the warning and the shutdown. The devices are still checked. When the pause ends, the outage count starts again.</summary>
         /// <param name="duration">The length of the pause; it is limited to one week.</param>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="duration"/> is not positive.</exception>
-        public void Pause(TimeSpan duration)
+        public void Pause(TimeSpan duration) => Pause(duration, false);
+        /// <summary>Pauses the warning and the shutdown. The devices are still checked. When the pause ends, the outage count starts again.</summary>
+        /// <param name="duration">The length of the pause; it is limited to one week.</param>
+        /// <param name="endsWhenPowerReturns"><see langword="true"/> to end the pause as soon as a watched device confirms mains power, as for a pause given for a false alarm (for example when such a pause is restored after a restart of the service). A pause given while a warning is shown always ends this way.</param>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="duration"/> is not positive.</exception>
+        public void Pause(TimeSpan duration, bool endsWhenPowerReturns)
         {
             if (duration <= TimeSpan.Zero)
                 throw new ArgumentOutOfRangeException(nameof(duration));
             var limited = duration.TotalMinutes > _maximumPauseMinutes ? TimeSpan.FromMinutes(_maximumPauseMinutes) : duration;
-            Post(now => ApplyPause(limited, now));
+            Post(now => ApplyPause(limited, endsWhenPowerReturns, now));
         }
         /// <summary>Ends a pause. The outage count starts again.</summary>
         public void Resume() => Post(_ => _pauseUntil = null);

@@ -1,7 +1,7 @@
-﻿Terms of Use of TSN PowerGuard 2.3.2
+﻿Terms of Use of TSN PowerGuard 2.4.0
 ====================================
 
-These are the terms of version 2.3.2 of TSN PowerGuard ("the Software"). They are shown by the setup for acceptance and installed with the Software. "The developer" is the copyright holder named in the LICENSE.txt file.
+These are the terms of version 2.4.0 of TSN PowerGuard ("the Software"). They are shown by the setup for acceptance and installed with the Software. "The developer" is the copyright holder named in the LICENSE.txt file.
 
 IMPORTANT: The Software should not be used in systems where a power loss or an unexpected shutdown could cause injury, death or serious damage. Examples are medical devices, life support, industrial control and safety systems.
 
@@ -11,7 +11,7 @@ IMPORTANT: The Software should not be used in systems where a power loss or an u
 
 3. Known risks of this version: Including, but not limited to:
    - A false alarm or a missed outage, for example when a watched device is plugged into the UPS or the network setup has changed.
-   - During shutdown, programs that block the shutdown are closed by force by default; unsaved work in them is lost. When hibernation is chosen but cannot be started, the computer is shut down instead.
+   - During shutdown, programs that block the shutdown are closed by force by default; unsaved work in them is lost. When hibernation is chosen but cannot be started, the computer is shut down instead. If the computer is still running after a shutdown or hibernation was requested and no watched device responds, the shutdown is requested again and programs are closed by force, also when closing them by force is turned off.
    - The UPS runtime entered is an estimate and becomes shorter as the battery ages. The shutdown, and hibernation even more, may come too late.
    - While protection is paused (at most one week) or turned off, an outage is not acted upon.
    - Changes in Windows, in network devices or in their settings can affect the behaviour.
@@ -25,13 +25,13 @@ IMPORTANT: The Software should not be used in systems where a power loss or an u
    - The name, transmitter address (BSSID) and signal strength of every Wi-Fi network in range, including those of neighbours.
    - The names of the Wi-Fi networks saved on this computer.
 
-   What is kept: the settings, the names and addresses of the selected devices and networks, the learned hardware addresses of the watched devices with the name and transmitter address of the Wi-Fi network on which they were seen (for a wired connection, the identifier of the network adapter), and the event log. They are kept only on this computer, in the folder %ProgramData%\TSN.PowerGuard. Every user of this computer can read the folder; only administrators can change it. When the program is uninstalled, it asks whether to delete the folder; a silent uninstall keeps it.
+   What is kept: the settings, the names and addresses of the selected devices and networks, the learned hardware addresses of the watched devices with the name and transmitter address of the Wi-Fi network on which they were seen (for a wired connection, the identifier of the network adapter), and the event log. They are kept only on this computer, in the folder %ProgramData%\TSN.PowerGuard. For the automatic update check, the time of the last check and the last announced version are kept per user in %LOCALAPPDATA%\TSN.PowerGuard\update.json. Every user of this computer can read the folder; only administrators can change it. When the program is uninstalled, it asks whether to delete the folder; a silent uninstall keeps it.
 
    This version makes these connections:
    - Local network: the selected devices are pinged and the Wi-Fi broadcasts in range are scanned. When a watched device whose hardware address has been learned no longer answers at its address, and when devices are searched in the setup wizard or in "Add device", every address of the local subnet is pinged once: at most 254 addresses, 64 at a time; no new ping is started after 10 seconds. While the device stays missing, the sweep is repeated after 5 and 15 minutes and then at most once an hour.
    - Device names: name queries are sent to the devices themselves (mDNS, UPnP) and to the modem; Windows is asked as well, but only when every DNS server it uses is on the local network. Whether the modem passes a query on to its own DNS server is outside the Software's control.
    - Internet check: when on, 1.1.1.1 (Cloudflare), 8.8.8.8 (Google) and 9.9.9.9 (Quad9) are pinged; the addresses can be changed in Settings. These servers see the public IP address of the connection; no other user information is sent.
-   - Updates: GitHub is contacted only when "Check for updates", or the download button that follows it, is clicked; the setup file is downloaded from GitHub's servers. GitHub sees the public IP address of the connection, the program name and the version; GitHub's own privacy terms apply. The links in the About tab are opened in the web browser.
+   - Updates: for administrators, the application asks GitHub for the latest release on its own, at every start (default) or once a week, as set in "Check for a new version"; when that setting is off, GitHub is contacted only when "Check for updates" is clicked. A new version is announced in the notification area. The setup file is downloaded from GitHub's servers only when the download button is clicked. GitHub sees the public IP address of the connection, the program name and the version; GitHub's own privacy terms apply. The links in the About tab are opened in the web browser.
 
    The Software should be used only on networks that belong to the user or that the user is authorised to scan. A person or organisation that uses the Software at work, or on a network with devices of other people, is responsible for handling this information lawfully.
 

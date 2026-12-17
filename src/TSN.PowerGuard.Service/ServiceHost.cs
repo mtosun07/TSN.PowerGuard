@@ -67,6 +67,7 @@ namespace TSN.PowerGuard.Service
         private PowerGuardSettings _settings;
         private DateTime? _savedPowerPause;
         private DateTime? _savedInternetPause;
+        private bool _savedPauseEndsWithPower;
         private int _state;
 
 
@@ -111,12 +112,14 @@ namespace TSN.PowerGuard.Service
             {
                 status = CombinedStatus();
                 _server.Broadcast(IpcMessage.Status(status));
-                if (status.PausedUntil == _savedPowerPause && status.InternetPausedUntil == _savedInternetPause)
+                var endsWithPower = _monitor.PauseEndsWhenPowerReturns;
+                if (status.PausedUntil == _savedPowerPause && status.InternetPausedUntil == _savedInternetPause && endsWithPower == _savedPauseEndsWithPower)
                     return;
                 _savedPowerPause = status.PausedUntil;
                 _savedInternetPause = status.InternetPausedUntil;
+                _savedPauseEndsWithPower = endsWithPower;
             }
-            WatcherStateFile.SavePauses(AppPaths.StateFile, _savedPowerPause, _savedInternetPause, _bootTime);
+            WatcherStateFile.SavePauses(AppPaths.StateFile, _savedPowerPause, _savedInternetPause, _bootTime, _savedPauseEndsWithPower);
         }
         private void OnMessageReceived(object sender, IpcMessageEventArgs e)
         {
@@ -214,7 +217,7 @@ namespace TSN.PowerGuard.Service
                 _log.Write(EventIds.SettingsMigrated);
             var powerPause = WatcherStateFile.LoadPowerPause(AppPaths.StateFile, DateTime.Now, _bootTime);
             if (powerPause.HasValue)
-                _monitor.Pause(powerPause.Value);
+                _monitor.Pause(powerPause.Value, WatcherStateFile.LoadPowerPauseEndsWithPower(AppPaths.StateFile));
             var internetPause = WatcherStateFile.LoadInternetPause(AppPaths.StateFile, DateTime.Now, _bootTime);
             if (internetPause.HasValue)
                 _internetMonitor.Pause(internetPause.Value);

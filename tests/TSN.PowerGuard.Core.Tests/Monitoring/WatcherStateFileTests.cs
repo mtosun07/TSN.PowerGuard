@@ -70,14 +70,15 @@ namespace TSN.PowerGuard.Tests.Monitoring
             }
         }
         [TestMethod]
-        public void LoadMetricOverride_PreservesPausesAndDeletesFileWhenAllCleared()
+        public void LoadMetricOverride_PreservesPausesWithTheirKindAndDeletesFileWhenAllCleared()
         {
             using (var folder = new TemporaryFolder())
             {
                 var path = folder.Combine("state.json");
                 var metric = new MetricOverrideRecord("{ETH-1}", 12, true, 35);
-                WatcherStateFile.SavePauses(path, _now.AddMinutes(15), _now.AddMinutes(30), _bootTime);
+                WatcherStateFile.SavePauses(path, _now.AddMinutes(15), _now.AddMinutes(30), _bootTime, true);
                 WatcherStateFile.SaveMetricOverride(path, metric);
+                Assert.IsTrue(WatcherStateFile.LoadPowerPauseEndsWithPower(path));
                 Assert.AreEqual(metric, WatcherStateFile.LoadMetricOverride(path));
                 Assert.AreEqual(TimeSpan.FromMinutes(25), WatcherStateFile.LoadInternetPause(path, _now.AddMinutes(5), _bootTime));
                 WatcherStateFile.SavePauses(path, null, null, _bootTime);
