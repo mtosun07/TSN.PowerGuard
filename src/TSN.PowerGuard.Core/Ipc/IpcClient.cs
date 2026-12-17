@@ -54,7 +54,10 @@ namespace TSN.PowerGuard.Ipc
             try
             {
                 stream.Connect(0);
-                return stream;
+                if (PipeIdentity.IsServerTrusted(stream))
+                    return stream;
+                stream.Dispose();
+                return null;
             }
             catch (Exception ex) when (ex is TimeoutException || ex is IOException || ex is UnauthorizedAccessException)
             {
@@ -65,7 +68,7 @@ namespace TSN.PowerGuard.Ipc
         private async Task ServeAsync(NamedPipeClientStream stream, CancellationToken token)
         {
             var closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            using (var channel = new IpcChannel(stream, Process.GetCurrentProcess().SessionId))
+            using (var channel = new IpcChannel(stream, Process.GetCurrentProcess().SessionId, null))
             using (token.Register(channel.Dispose))
             {
                 channel.MessageReceived += (sender, e) => MessageReceived?.Invoke(this, e);

@@ -38,6 +38,8 @@ namespace TSN.PowerGuard.Ipc
         private const string _textKey = "key";
         private const string _argumentsKey = "args";
         private const string _saveFailedKey = "save.failed";
+        private const string _administratorsOnlyKey = "save.administratorsOnly";
+        private const string _canChangeKey = "canChange";
 
         private readonly int _version;
         private readonly string _type;
@@ -60,6 +62,8 @@ namespace TSN.PowerGuard.Ipc
         public IReadOnlyList<LocalizedText> Notes => ToTexts(_json[_notesKey]);
         /// <summary>Gets the version of the service, for a message of the type <see cref="IpcMessageTypes.Settings"/>, or an empty string if the service did not send it.</summary>
         public string ServiceVersion => _json[_serviceVersionKey] != null && _json[_serviceVersionKey].IsString ? _json[_serviceVersionKey].ToText() : string.Empty;
+        /// <summary>Gets a value indicating whether the user may change the settings and pause the watchers, for a message of the type <see cref="IpcMessageTypes.Access"/>.</summary>
+        public bool CanChange => _json[_canChangeKey] != null && _json[_canChangeKey].TryGetBoolean(out var canChange) && canChange;
 
 
 
@@ -168,6 +172,13 @@ namespace TSN.PowerGuard.Ipc
         /// <summary>Creates the message that tells the application that it uses another version of the protocol.</summary>
         /// <returns>The message.</returns>
         public static IpcMessage Incompatible() => Create(IpcMessageTypes.Incompatible);
+        /// <summary>Creates the message that tells the application whether its user may change the settings and pause the watchers.</summary>
+        /// <param name="canChange"><see langword="true"/> if the user is a member of the Administrators group.</param>
+        /// <returns>The message.</returns>
+        public static IpcMessage Access(bool canChange) => Create(IpcMessageTypes.Access, new KeyValuePair<string, JsonValue>(_canChangeKey, JsonValue.FromBoolean(canChange)));
+        /// <summary>Creates the answer to <see cref="IpcMessageTypes.SaveSettings"/> sent by a user who may not change the settings.</summary>
+        /// <returns>The message.</returns>
+        public static IpcMessage SaveRefused() => Create(IpcMessageTypes.SaveResult, new KeyValuePair<string, JsonValue>(_savedKey, JsonValue.FromBoolean(false)), new KeyValuePair<string, JsonValue>(_errorsKey, ToJson(new[] { new LocalizedText(_administratorsOnlyKey) })), new KeyValuePair<string, JsonValue>(_notesKey, ToJson(Array.Empty<LocalizedText>())));
         /// <summary>Reads a message from its JSON text.</summary>
         /// <param name="text">The JSON text.</param>
         /// <param name="message">When the method returns <see langword="true"/>, the message; otherwise, <see langword="null"/>.</param>

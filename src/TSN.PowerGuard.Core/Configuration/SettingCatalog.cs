@@ -24,6 +24,7 @@ namespace TSN.PowerGuard.Configuration
             Number(nameof(PowerGuardSettings.OutageSeconds), 10, 3600, 90),
             Number(nameof(PowerGuardSettings.WarningSeconds), 10, 600, 60),
             Toggle(nameof(PowerGuardSettings.ForceCloseApplications), true),
+            Toggle(nameof(PowerGuardSettings.HibernateInsteadOfShutdown), false),
             Number(nameof(PowerGuardSettings.ManualReminderSeconds), 30, 3600, 120),
             Toggle(nameof(PowerGuardSettings.ForceShutdownAtUpsLimit), false),
             Number(nameof(PowerGuardSettings.UpsLimitMarginSeconds), 10, 600, 60),

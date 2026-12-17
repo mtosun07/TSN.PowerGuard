@@ -253,7 +253,7 @@ namespace TSN.PowerGuard.Monitoring
             {
                 _log.Write(EventIds.FinalWarningStopped);
                 _finalStopped = true;
-                _manual = new ManualMode(null, null);
+                _manual = new ManualMode(null, null, null);
             }
         }
         private void ApplySmallWindowClosed(TimeSpan now)
@@ -266,6 +266,7 @@ namespace TSN.PowerGuard.Monitoring
         private void ApplyResumed(TimeSpan now)
         {
             ResetOutage();
+            _shutdownRequestedAt = null;
             _armed = false;
             _armFrom = now;
             _wifiConfirmedOnly = false;
@@ -283,7 +284,7 @@ namespace TSN.PowerGuard.Monitoring
                 finalAt = Later(forceAt.Value - TimeSpan.FromSeconds(_settings.WarningSeconds), now + _earliestFinalWarning);
             }
             _warningDeadline = null;
-            _manual = new ManualMode(forceAt, finalAt);
+            _manual = new ManualMode(forceAt, finalAt, now);
             _log.Write(EventIds.ManualChosen);
             if (forceAt.HasValue)
                 _log.Write(EventIds.UpsLimitTime, (_clock.Now + (forceAt.Value - _clock.Elapsed)).ToString(_timeFormat, CultureInfo.InvariantCulture));
@@ -522,10 +523,22 @@ namespace TSN.PowerGuard.Monitoring
                 _state = MonitorState.AllDown;
                 return PollInterval;
             }
-            _log.Write(EventIds.ShuttingDown);
             _shutdownRequestedAt = now;
             _state = MonitorState.ShuttingDown;
             Publish();
+            if (_settings.HibernateInsteadOfShutdown)
+            {
+                if (!_shutdown.CanHibernate)
+                    _log.Write(EventIds.HibernationUnavailable);
+                else
+                {
+                    _log.Write(EventIds.Hibernating);
+                    if (_shutdown.TryHibernate(out var hibernateError))
+                        return PollInterval;
+                    _log.Write(EventIds.HibernationFailed, hibernateError);
+                }
+            }
+            _log.Write(EventIds.ShuttingDown);
             if (!_shutdown.TryShutdown(_settings.ForceCloseApplications, out var error))
                 _log.Write(EventIds.ShutdownFailed, error);
             return PollInterval;
@@ -567,9 +580,10 @@ namespace TSN.PowerGuard.Monitoring
                     return Earliest(_alertPoll, manual.ForceAt, now);
                 delay = Earliest(delay, manual.FinalAt, now);
             }
-            if (!manual.ClosedAt.HasValue)
+            var since = manual.ClosedAt ?? manual.ChosenAt;
+            if (!since.HasValue)
                 return delay;
-            var reminder = manual.ClosedAt.Value + TimeSpan.FromSeconds(_settings.ManualReminderSeconds);
+            var reminder = since.Value + TimeSpan.FromSeconds(_settings.ManualReminderSeconds);
             return now < reminder ? Earliest(delay, reminder, now) : ShowWarning(EventIds.WarningShownAgain, now);
         }
         private TimeSpan CheckOutage(TimeSpan now)
@@ -1060,16 +1074,18 @@ namespace TSN.PowerGuard.Monitoring
 
         private sealed class ManualMode
         {
-            public ManualMode(TimeSpan? forceAt, TimeSpan? finalAt)
+            public ManualMode(TimeSpan? forceAt, TimeSpan? finalAt, TimeSpan? chosenAt)
             {
                 ForceAt = forceAt;
                 FinalAt = finalAt;
+                ChosenAt = chosenAt;
             }
 
 
 
             public TimeSpan? ForceAt { get; }
             public TimeSpan? FinalAt { get; }
+            public TimeSpan? ChosenAt { get; }
             public TimeSpan? ClosedAt { get; set; }
             public bool FinalShown { get; set; }
         }

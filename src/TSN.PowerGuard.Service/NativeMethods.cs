@@ -10,6 +10,7 @@ namespace TSN.PowerGuard.Service
         private const string _userEnvironment = "userenv.dll";
         private const string _advanced = "advapi32.dll";
         private const string _kernel = "kernel32.dll";
+        private const string _powerProfile = "powrprof.dll";
 
         internal const int ActiveSessionState = 0;
         internal const uint UnicodeEnvironment = 0x00000400;
@@ -86,5 +87,9 @@ namespace TSN.PowerGuard.Service
             internal int ProcessId;
             internal int ThreadId;
         }
+        [DllImport(_powerProfile, ExactSpelling = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        internal static extern bool GetPwrCapabilities(byte[] capabilities);
     }
 }

@@ -340,6 +340,13 @@ namespace TSN.PowerGuard.Views
             Show(_session.Settings);
             _message.Visibility = Visibility.Collapsed;
         }
+        /// <inheritdoc/>
+        public void SetReadOnly(bool readOnly)
+        {
+            var visibility = readOnly ? Visibility.Collapsed : Visibility.Visible;
+            _save.Visibility = visibility;
+            _wizardButton.Visibility = visibility;
+        }
         public void Dispose()
         {
             _session.SettingsChanged -= OnSettingsChanged;

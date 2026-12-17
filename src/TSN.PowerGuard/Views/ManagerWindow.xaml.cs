@@ -31,6 +31,8 @@ namespace TSN.PowerGuard.Views
             _currentTab = _homeTab;
             _tabs.SelectionChanged += OnTabChanged;
             _session.SaveCompleted += OnSaveCompleted;
+            _session.SettingsChanged += OnSettingsChanged;
+            ApplyAccess();
             SourceInitialized += OnSourceInitialized;
             ContentRendered += OnContentRendered;
         }
@@ -69,6 +71,11 @@ namespace TSN.PowerGuard.Views
         {
             if (!(_currentTab.Content is IEditorView view) || !view.HasUnsavedChanges)
                 return true;
+            if (!_session.CanChange)
+            {
+                view.Discard();
+                return true;
+            }
             switch (UnsavedChangesWindow.Ask(this, _session.Translator, (string)_currentTab.Header))
             {
                 case UnsavedChoice.Save:
@@ -127,6 +134,15 @@ namespace TSN.PowerGuard.Views
             else if (_closesAfterSave)
                 Dispatcher.BeginInvoke(new Action(Close));
         }
+        private void ApplyAccess()
+        {
+            var readOnly = !_session.CanChange;
+            _readOnlyBanner.Visibility = readOnly ? Visibility.Visible : Visibility.Collapsed;
+            _devices.SetReadOnly(readOnly);
+            _networks.SetReadOnly(readOnly);
+            _settings.SetReadOnly(readOnly);
+        }
+        private void OnSettingsChanged(object sender, EventArgs e) => ApplyAccess();
         private void OnSourceInitialized(object sender, EventArgs e)
         {
             var area = SystemParameters.WorkArea;
@@ -143,12 +159,12 @@ namespace TSN.PowerGuard.Views
                 return;
             _wizardChecked = true;
             var status = _session.Status;
-            if (!_session.Settings.WizardCompleted && (status == null || status.Alert == AlertKind.None))
+            if (_session.CanChange && !_session.Settings.WizardCompleted && (status == null || status.Alert == AlertKind.None))
                 OpenWizard();
         }
         private void OpenWizard()
         {
-            if (!TryLeaveCurrentTab(false))
+            if (!_session.CanChange || !TryLeaveCurrentTab(false))
                 return;
             var wizard = new SetupWizardWindow(_session) { Owner = this };
             wizard.ShowDialog();
@@ -179,6 +195,7 @@ namespace TSN.PowerGuard.Views
         public void Dispose()
         {
             _session.SaveCompleted -= OnSaveCompleted;
+            _session.SettingsChanged -= OnSettingsChanged;
             _home.Detach();
             _devices.Detach();
             _networks.Detach();

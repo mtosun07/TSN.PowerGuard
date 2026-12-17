@@ -37,6 +37,7 @@ namespace TSN.PowerGuard
         private MonitorStatus _status;
         private string _serviceVersion = string.Empty;
         private bool _incompatible;
+        private bool _canChange = true;
 
         public event EventHandler StatusChanged;
         public event EventHandler SettingsChanged;
@@ -48,6 +49,8 @@ namespace TSN.PowerGuard
         public string ServiceVersion => _serviceVersion;
         public bool IsConnected => _client.IsConnected;
         public bool IsIncompatible => _incompatible;
+        /// <summary>Gets a value indicating whether the user may change the settings and pause the watchers. Only members of the Administrators group may; services older than 2.2.0 do not tell, and allow it.</summary>
+        public bool CanChange => _canChange;
 
 
 
@@ -69,6 +72,10 @@ namespace TSN.PowerGuard
                 case IpcMessageTypes.SaveResult:
                     SaveCompleted?.Invoke(this, new SaveResultEventArgs(message.IsSaved, message.Errors, message.Notes));
                     break;
+                case IpcMessageTypes.Access:
+                    _canChange = message.CanChange;
+                    SettingsChanged?.Invoke(this, EventArgs.Empty);
+                    break;
                 case IpcMessageTypes.Incompatible:
                     _incompatible = true;
                     StatusChanged?.Invoke(this, EventArgs.Empty);
@@ -81,6 +88,7 @@ namespace TSN.PowerGuard
             {
                 _status = null;
                 _serviceVersion = string.Empty;
+                _canChange = true;
             }
             _incompatible = false;
             StatusChanged?.Invoke(this, EventArgs.Empty);

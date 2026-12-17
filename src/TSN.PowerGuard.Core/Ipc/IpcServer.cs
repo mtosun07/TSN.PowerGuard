@@ -70,7 +70,17 @@ namespace TSN.PowerGuard.Ipc
         }
         private void Add(NamedPipeServerStream stream)
         {
-            var channel = new IpcChannel(stream, NativeMethods.GetNamedPipeClientSessionId(stream.SafePipeHandle, out var sessionId) ? (int)sessionId : -1);
+            var identified = false;
+            var isAdministrator = false;
+            var channel = new IpcChannel(stream, NativeMethods.GetNamedPipeClientSessionId(stream.SafePipeHandle, out var sessionId) ? (int)sessionId : -1, () =>
+            {
+                if (!identified)
+                {
+                    isAdministrator = PipeIdentity.IsClientAdministrator(stream);
+                    identified = true;
+                }
+                return isAdministrator;
+            });
             channel.MessageReceived += OnMessageReceived;
             channel.Closed += OnClosed;
             lock (_channels)

@@ -35,5 +35,7 @@
         public const string SaveResult = "saveResult";
         /// <summary>Service to application: the application uses another version of the protocol.</summary>
         public const string Incompatible = "incompatible";
+        /// <summary>Service to application, after <see cref="Hello"/>: whether the user of the application may change the settings and pause the watchers.</summary>
+        public const string Access = "access";
     }
 }

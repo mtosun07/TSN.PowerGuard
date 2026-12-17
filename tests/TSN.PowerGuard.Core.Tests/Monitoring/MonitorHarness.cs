@@ -96,6 +96,9 @@ namespace TSN.PowerGuard.Tests.Monitoring
         public Action<MonitorHarness> OnScan { get; set; }
         public Action<MonitorHarness> OnWake { get; set; }
         public string ShutdownError { get; set; }
+        public bool CanHibernate { get; set; }
+        public string HibernateError { get; set; }
+        public int HibernateRequests { get; private set; }
         public string PresentError { get; set; }
         public int ScanCount { get; private set; }
         public int PresentCount { get; private set; }
@@ -288,6 +291,12 @@ namespace TSN.PowerGuard.Tests.Monitoring
             _shutdownRequests.Add(forceCloseApplications);
             StateAtShutdown = _monitor.Status.State;
             reason = ShutdownError;
+            return reason == null;
+        }
+        public bool TryHibernate(out string reason)
+        {
+            HibernateRequests++;
+            reason = HibernateError;
             return reason == null;
         }
         public bool TryPresent(out string reason)

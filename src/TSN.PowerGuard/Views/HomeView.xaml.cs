@@ -101,17 +101,22 @@ namespace TSN.PowerGuard.Views
             var powerOn = status != null ? status.PowerWatcherEnabled : settings.PowerWatcherEnabled;
             var internetOn = status != null ? status.InternetWatcherEnabled : settings.InternetWatcherEnabled;
             _powerPauseButton.Content = translator[powerPaused ? "home.resumeOne" : "home.pauseOne"];
-            _powerPauseButton.IsEnabled = status != null && powerOn;
+            _powerPauseButton.IsEnabled = status != null && powerOn && (_session.CanChange || powerPaused);
             _powerToggleButton.Content = translator[powerOn ? "home.turnOffOne" : "home.turnOnOne"];
             _powerToggleButton.IsEnabled = status != null;
             _internetPauseButton.Content = translator[internetPaused ? "home.resumeOne" : "home.pauseOne"];
-            _internetPauseButton.IsEnabled = status != null && internetOn;
+            _internetPauseButton.IsEnabled = status != null && internetOn && (_session.CanChange || internetPaused);
             _internetToggleButton.Content = translator[internetOn ? "home.turnOffOne" : "home.turnOnOne"];
             _internetToggleButton.IsEnabled = status != null;
             _pauseBothButton.Content = translator[powerPaused && internetPaused ? "home.resumeBoth" : "home.pauseBoth"];
-            _pauseBothButton.IsEnabled = status != null && (powerOn || internetOn);
+            _pauseBothButton.IsEnabled = status != null && (powerOn || internetOn) && (_session.CanChange || (powerPaused && internetPaused));
             _toggleBothButton.Content = translator[powerOn || internetOn ? "home.turnOffBoth" : "home.turnOnBoth"];
             _toggleBothButton.IsEnabled = status != null;
+            var changeVisibility = _session.CanChange ? Visibility.Visible : Visibility.Collapsed;
+            _powerToggleButton.Visibility = changeVisibility;
+            _internetToggleButton.Visibility = changeVisibility;
+            _toggleBothButton.Visibility = changeVisibility;
+            _wizardButton.Visibility = changeVisibility;
             _powerPauseText.Text = powerPaused ? translator.Format("status.pauseUntil", StatusFormatter.FormatTimeOfDay(status.PausedUntil.Value)) : string.Empty;
             _powerPauseText.Visibility = powerPaused ? Visibility.Visible : Visibility.Collapsed;
             _internetPauseText.Text = internetPaused ? translator.Format("status.pauseUntil", StatusFormatter.FormatTimeOfDay(status.InternetPausedUntil.Value)) : string.Empty;
@@ -189,7 +194,7 @@ namespace TSN.PowerGuard.Views
                 return new DeviceSummaryItem(device.Id, "\u25CF", device.Name, translator.Format("status.deviceWorking", translator[signalKey]), (Brush)FindResource(_normalBrush), false);
             }
             if (device.OtherDeviceAnswers)
-                return new DeviceSummaryItem(device.Id, StatusFormatter.GetSymbol(StatusLevel.BackupNetwork), device.Name, translator["status.deviceReplaced"], (Brush)FindResource(_attentionBrush), true);
+                return new DeviceSummaryItem(device.Id, StatusFormatter.GetSymbol(StatusLevel.BackupNetwork), device.Name, translator["status.deviceReplaced"], (Brush)FindResource(_attentionBrush), _session.CanChange);
             if (device.Health == DeviceHealth.NoResponse)
                 return new DeviceSummaryItem(device.Id, "\u2716", device.Name, translator["status.deviceNoResponse"], (Brush)FindResource(_alarmBrush), false);
             return new DeviceSummaryItem(device.Id, "\u25C6", device.Name, translator["status.deviceUnknown"], (Brush)FindResource(_attentionBrush), false);

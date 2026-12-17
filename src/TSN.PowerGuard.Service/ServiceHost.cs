@@ -18,6 +18,9 @@ namespace TSN.PowerGuard.Service
     /// <remarks>
     /// The settings file is written only here. An application sends the settings it wants saved; they are validated
     /// again before they are written, so the file never holds settings the watcher cannot run with.
+    /// Changing the settings, pausing outside a warning and trusting a device are allowed only to members of the
+    /// Administrators group; every signed-in user can answer a warning, so that protection never depends on who is at
+    /// the computer.
     /// </remarks>
     internal sealed class ServiceHost : IDisposable
     {
@@ -119,7 +122,18 @@ namespace TSN.PowerGuard.Service
         {
             switch (e.Message.Type)
             {
+                case IpcMessageTypes.Pause when !e.Channel.IsAdministrator && _monitor.Status.Alert == AlertKind.None:
+                case IpcMessageTypes.PauseInternet when !e.Channel.IsAdministrator:
+                case IpcMessageTypes.PauseBoth when !e.Channel.IsAdministrator:
+                case IpcMessageTypes.TrustDevice when !e.Channel.IsAdministrator:
+                    _log.Write(EventIds.RequestRefused, e.Message.Type, e.Channel.SessionId);
+                    break;
+                case IpcMessageTypes.SaveSettings when !e.Channel.IsAdministrator:
+                    _log.Write(EventIds.RequestRefused, e.Message.Type, e.Channel.SessionId);
+                    e.Channel.Send(IpcMessage.SaveRefused());
+                    break;
                 case IpcMessageTypes.Hello:
+                    e.Channel.Send(IpcMessage.Access(e.Channel.IsAdministrator));
                     lock (_gate)
                         e.Channel.Send(IpcMessage.Settings(_settings, _serviceVersion));
                     e.Channel.Send(IpcMessage.Status(CombinedStatus()));

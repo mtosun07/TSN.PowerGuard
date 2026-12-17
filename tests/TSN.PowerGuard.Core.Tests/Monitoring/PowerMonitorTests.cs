@@ -183,6 +183,42 @@ namespace TSN.PowerGuard.Tests.Monitoring
             }
         }
         [TestMethod]
+        public void Tick_HibernationChosenAndAvailable_HibernatesInsteadOfShuttingDownAndStartsOverAfterWaking()
+        {
+            var settings = CreateSettings();
+            settings.HibernateInsteadOfShutdown = true;
+            using (var harness = StartOutage(settings))
+            {
+                harness.CanHibernate = true;
+                harness.RunUntil(160);
+                CollectionAssert.AreEqual(new[] { "PG2007|3", "PG1031|90", "PG2012" }, harness.TakeEvents());
+                Assert.AreEqual(1, harness.HibernateRequests);
+                Assert.AreEqual(0, harness.ShutdownRequests.Count);
+                Assert.AreEqual(MonitorState.ShuttingDown, harness.Status.State);
+                harness.NotifyResumed();
+                harness.RunUntil(165);
+                Assert.AreNotEqual(MonitorState.ShuttingDown, harness.Status.State);
+                Assert.AreEqual(1, harness.HibernateRequests);
+            }
+        }
+        [DataTestMethod]
+        [DataRow(false, null, new[] { "PG2007|3", "PG1031|90", "PG2013", "PG1037" }, 0)]
+        [DataRow(true, "exit code 50", new[] { "PG2007|3", "PG1031|90", "PG2012", "PG2014|exit code 50", "PG1037" }, 1)]
+        public void Tick_HibernationChosenButNotPossible_ShutsDownInstead(bool canHibernate, string hibernateError, string[] expectedEvents, int expectedHibernateRequests)
+        {
+            var settings = CreateSettings();
+            settings.HibernateInsteadOfShutdown = true;
+            using (var harness = StartOutage(settings))
+            {
+                harness.CanHibernate = canHibernate;
+                harness.HibernateError = hibernateError;
+                harness.RunUntil(160);
+                CollectionAssert.AreEqual(expectedEvents, harness.TakeEvents());
+                Assert.AreEqual(expectedHibernateRequests, harness.HibernateRequests);
+                CollectionAssert.AreEqual(new[] { true }, harness.ShutdownRequests);
+            }
+        }
+        [TestMethod]
         public void Tick_TestMode_LogsInsteadOfShuttingDownAndCountsTheOutageAgain()
         {
             var settings = CreateSettings();
@@ -342,7 +378,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
             }
         }
         [TestMethod]
-        public void Answer_ManualDuringTheWarning_StopsTheCountdownAndNeverShutsDown()
+        public void Answer_ManualAndTheSmallWindowStaysOpen_ShowsTheWarningAgainAfterTheReminderDelayAndShutsDownIfUnanswered()
         {
             using (var harness = StartManual(CreateSettings()))
             {
@@ -350,12 +386,16 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 Assert.AreEqual(MonitorState.Manual, harness.Status.State);
                 Assert.AreEqual(AlertKind.Manual, harness.Status.Alert);
                 Assert.IsNull(harness.Status.SecondsToShutdown);
-                Assert.IsNull(harness.Status.ShutdownAt);
-                harness.RunUntil(2000);
+                harness.RunUntil(225);
                 Assert.AreEqual(0, harness.TakeEvents().Length);
-                Assert.AreEqual(0, harness.ShutdownRequests.Count);
-                Assert.AreEqual(1, harness.PresentCount);
                 Assert.AreEqual(AlertKind.Manual, harness.Status.Alert);
+                harness.RunUntil(235);
+                CollectionAssert.AreEqual(new[] { "PG1040" }, harness.TakeEvents());
+                Assert.AreEqual(AlertKind.Warning, harness.Status.Alert);
+                Assert.AreEqual(0, harness.ShutdownRequests.Count);
+                harness.RunUntil(300);
+                CollectionAssert.AreEqual(new[] { "PG1037" }, harness.TakeEvents());
+                Assert.AreEqual(1, harness.ShutdownRequests.Count);
             }
         }
         [TestMethod]

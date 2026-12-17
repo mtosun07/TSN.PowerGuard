@@ -127,11 +127,11 @@ namespace TSN.PowerGuard
             _statusItem.Text = StatusFormatter.GetSymbol(level) + " " + StatusFormatter.DescribeTrayTooltip(_session);
             var powerPaused = status != null && status.PausedUntil.HasValue;
             var internetPaused = status != null && status.InternetPausedUntil.HasValue;
-            _powerPauseItem.Enabled = status != null && status.PowerWatcherEnabled;
+            _powerPauseItem.Enabled = status != null && status.PowerWatcherEnabled && (_session.CanChange || powerPaused);
             _powerPauseItem.Text = translator[powerPaused ? _resumePowerKey : _pausePowerKey];
-            _internetPauseItem.Enabled = status != null && status.InternetWatcherEnabled;
+            _internetPauseItem.Enabled = status != null && status.InternetWatcherEnabled && (_session.CanChange || internetPaused);
             _internetPauseItem.Text = translator[internetPaused ? _resumeInternetKey : _pauseInternetKey];
-            _bothPauseItem.Enabled = status != null && (status.PowerWatcherEnabled || status.InternetWatcherEnabled);
+            _bothPauseItem.Enabled = status != null && (status.PowerWatcherEnabled || status.InternetWatcherEnabled) && (_session.CanChange || (powerPaused && internetPaused));
             _bothPauseItem.Text = translator[powerPaused && internetPaused ? _resumeBothKey : _pauseBothKey];
             _exitItem.Text = translator[_exitKey];
             _icon.Icon = _icons[(int)level];

@@ -102,6 +102,14 @@
         public const string OtherDeviceAtAddress = "PG2009";
         /// <summary>Protection waits because the computer is connected to a network that is not recognized as the home network. Value: the network name.</summary>
         public const string UnknownNetwork = "PG2010";
+        /// <summary>A request that only administrators may make was refused. Values: the request, the Windows session of the application.</summary>
+        public const string RequestRefused = "PG2011";
+        /// <summary>The computer is being hibernated instead of shut down.</summary>
+        public const string Hibernating = "PG2012";
+        /// <summary>Hibernation was chosen but is not turned on in Windows; the computer is shut down instead.</summary>
+        public const string HibernationUnavailable = "PG2013";
+        /// <summary>Hibernation could not be started; the computer is shut down instead. Value: the reason.</summary>
+        public const string HibernationFailed = "PG2014";
         /// <summary>Internet connectivity was lost.</summary>
         public const string InternetConnectionLost = "PG2101";
         /// <summary>Internet connectivity returned. Value: the active network name.</summary>

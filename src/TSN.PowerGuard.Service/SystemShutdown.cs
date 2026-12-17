@@ -8,8 +8,8 @@ using TSN.PowerGuard.Monitoring;
 namespace TSN.PowerGuard.Service
 {
     /// <summary>
-    /// Shuts the computer down with the shutdown tool of Windows, which is present on every supported version and
-    /// works whether or not a user is signed in.
+    /// Shuts the computer down or hibernates it with the shutdown tool of Windows, which is present on every supported
+    /// version and works whether or not a user is signed in.
     /// </summary>
     internal sealed class SystemShutdown : ISystemShutdown
     {
@@ -20,6 +20,10 @@ namespace TSN.PowerGuard.Service
         private const string _tool = "shutdown.exe";
         private const string _arguments = "/s /t 0 /c \"{0}\"";
         private const string _forceArgument = " /f";
+        private const string _hibernateArguments = "/h";
+        private const int _capabilitiesSize = 128;
+        private const int _systemS4Offset = 6;
+        private const int _hiberFilePresentOffset = 8;
         private const string _exitCodeReason = "exit code {0}";
         private const int _maximumCommentLength = 500;
         private const int _waitMilliseconds = 10000;
@@ -28,10 +32,19 @@ namespace TSN.PowerGuard.Service
 
 
 
-        public bool TryShutdown(bool forceCloseApplications, out string reason)
+        public bool CanHibernate
         {
-            var comment = (_comment() ?? string.Empty).Replace('"', '\'');
-            var arguments = string.Format(CultureInfo.InvariantCulture, _arguments, comment.Length > _maximumCommentLength ? comment.Substring(0, _maximumCommentLength) : comment) + (forceCloseApplications ? _forceArgument : string.Empty);
+            get
+            {
+                var capabilities = new byte[_capabilitiesSize];
+                return NativeMethods.GetPwrCapabilities(capabilities) && capabilities[_systemS4Offset] != 0 && capabilities[_hiberFilePresentOffset] != 0;
+            }
+        }
+
+
+
+        private static bool TryRun(string arguments, out string reason)
+        {
             try
             {
                 using (var process = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, _tool), arguments) { UseShellExecute = false, CreateNoWindow = true }))
@@ -46,5 +59,14 @@ namespace TSN.PowerGuard.Service
                 return false;
             }
         }
+
+        public bool TryShutdown(bool forceCloseApplications, out string reason)
+        {
+            var comment = (_comment() ?? string.Empty).Replace('"', '\'');
+            var arguments = string.Format(CultureInfo.InvariantCulture, _arguments, comment.Length > _maximumCommentLength ? comment.Substring(0, _maximumCommentLength) : comment) + (forceCloseApplications ? _forceArgument : string.Empty);
+            return TryRun(arguments, out reason);
+        }
+        /// <remarks>Whether the tool returns before the computer sleeps or only after it wakes up, an exit code other than zero within the wait means that hibernation was refused.</remarks>
+        public bool TryHibernate(out string reason) => TryRun(_hibernateArguments, out reason);
     }
 }

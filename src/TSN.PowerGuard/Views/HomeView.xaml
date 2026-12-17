@@ -12,7 +12,7 @@
                         <TextBlock x:Name="_summaryText" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <TextBlock x:Name="_modeText" Style="{StaticResource HelpText}" Margin="0,4,0,0" />
                         <WrapPanel Margin="0,8,0,0">
-                            <Button Content="{l:Text home.openWizard}" Click="OnOpenWizardClick" Margin="0,4,8,0" />
+                            <Button x:Name="_wizardButton" Content="{l:Text home.openWizard}" Click="OnOpenWizardClick" Margin="0,4,8,0" />
                             <Button Content="{l:Text btn.testAlert}" Click="OnTestAlertClick" Margin="0,4,0,0" />
                         </WrapPanel>
                     </StackPanel>

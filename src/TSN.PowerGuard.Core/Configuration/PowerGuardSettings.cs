@@ -151,7 +151,13 @@ namespace TSN.PowerGuard.Configuration
             get => _toggles[nameof(ForceCloseApplications)];
             set => _toggles[nameof(ForceCloseApplications)] = value;
         }
-        /// <summary>Gets or sets the number of seconds after which the full warning returns when the small warning window has been closed and the outage continues.</summary>
+        /// <summary>Gets or sets a value indicating whether the computer is hibernated instead of shut down, so that open programs and unsaved documents are kept. When hibernation is not available or fails, the computer is shut down.</summary>
+        public bool HibernateInsteadOfShutdown
+        {
+            get => _toggles[nameof(HibernateInsteadOfShutdown)];
+            set => _toggles[nameof(HibernateInsteadOfShutdown)] = value;
+        }
+        /// <summary>Gets or sets the number of seconds after which the full warning returns, with its countdown, while the outage continues after the user chose to shut the computer down personally: counted from that choice, or from closing the small warning window.</summary>
         public int ManualReminderSeconds
         {
             get => _numbers[nameof(ManualReminderSeconds)];

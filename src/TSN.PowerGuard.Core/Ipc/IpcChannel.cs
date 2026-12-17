@@ -17,10 +17,11 @@ namespace TSN.PowerGuard.Ipc
     /// </remarks>
     public sealed class IpcChannel : IDisposable
     {
-        internal IpcChannel(PipeStream stream, int sessionId)
+        internal IpcChannel(PipeStream stream, int sessionId, Func<bool> identifyClient)
         {
             _stream = stream;
             _sessionId = sessionId;
+            _identifyClient = identifyClient;
             _gate = new object();
             _writes = Task.CompletedTask;
         }
@@ -31,6 +32,8 @@ namespace TSN.PowerGuard.Ipc
 
         private readonly PipeStream _stream;
         private readonly int _sessionId;
+        private readonly Func<bool> _identifyClient;
+        private volatile bool _isAdministrator;
         private readonly object _gate;
         private Task _writes;
         private int _pending;
@@ -45,6 +48,8 @@ namespace TSN.PowerGuard.Ipc
         public int SessionId => _sessionId;
         /// <summary>Gets a value indicating whether the connection is open.</summary>
         public bool IsOpen => Volatile.Read(ref _closed) == 0;
+        /// <summary>Gets a value indicating whether the user of the application at the other end of a connection accepted by the service is a member of the Administrators group. It is known before the first message is reported; it is always <see langword="false"/> for a connection made by the application.</summary>
+        public bool IsAdministrator => _isAdministrator;
 
 
 
@@ -60,7 +65,11 @@ namespace TSN.PowerGuard.Ipc
             try
             {
                 for (var message = await IpcFraming.ReadAsync(_stream).ConfigureAwait(false); message != null; message = await IpcFraming.ReadAsync(_stream).ConfigureAwait(false))
+                {
+                    if (_identifyClient != null)
+                        _isAdministrator = _identifyClient();
                     MessageReceived?.Invoke(this, new IpcMessageEventArgs(this, message));
+                }
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is ObjectDisposedException || ex is InvalidOperationException || ex is OperationCanceledException)
             {

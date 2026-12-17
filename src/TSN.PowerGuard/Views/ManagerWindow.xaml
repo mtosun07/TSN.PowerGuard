@@ -11,6 +11,10 @@
         Height="660"
         MinWidth="740"
         MinHeight="480">
+    <DockPanel>
+    <Border x:Name="_readOnlyBanner" DockPanel.Dock="Top" Style="{StaticResource Card}" BorderBrush="{StaticResource AttentionBrush}" Margin="8,8,8,0" Padding="12,8" Visibility="Collapsed">
+        <TextBlock Text="{l:Text manager.readOnly}" TextWrapping="Wrap" />
+    </Border>
     <TabControl x:Name="_tabs">
         <TabItem x:Name="_homeTab" Header="{l:Text tab.home}" />
         <TabItem x:Name="_devicesTab" Header="{l:Text tab.devices}" />
@@ -19,4 +23,5 @@
         <TabItem x:Name="_settingsTab" Header="{l:Text tab.settings}" />
         <TabItem x:Name="_aboutTab" Header="{l:Text tab.about}" />
     </TabControl>
+    </DockPanel>
 </Window>
