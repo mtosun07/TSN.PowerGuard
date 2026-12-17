@@ -17,12 +17,12 @@ namespace TSN.PowerGuard.Views
     /// </summary>
     internal sealed partial class HomeView : UserControl
     {
-        public HomeView(AppSession session, AlertCoordinator alerts, Action openDevices, Action openNetworks, Action openWizard)
+        public HomeView(AppSession session, AlertCoordinator alerts, Action<string> openDevice, Action openNetworks, Action openWizard)
         {
             InitializeComponent();
             _session = session;
             _alerts = alerts;
-            _openDevices = openDevices;
+            _openDevice = openDevice;
             _openNetworks = openNetworks;
             _openWizard = openWizard;
             foreach (var preset in _pauseOptions)
@@ -40,14 +40,18 @@ namespace TSN.PowerGuard.Views
         private const string _alarmBrush = "AlertBrush";
         private const string _mutedBrush = "MutedBrush";
         private const string _backupBrush = "AccentBrush";
+        private const string _accentButton = "AccentButton";
 
         private static readonly int[] _pauseOptions = { 15, 60, 240 };
+        private static readonly Thickness _answerMargin = new Thickness(0D, 4D, 8D, 4D);
 
         private readonly AppSession _session;
         private readonly AlertCoordinator _alerts;
-        private readonly Action _openDevices;
+        private readonly Action<string> _openDevice;
         private readonly Action _openNetworks;
         private readonly Action _openWizard;
+        private string _shownQuestion = string.Empty;
+        private string _shownDevices;
 
 
 
@@ -126,29 +130,75 @@ namespace TSN.PowerGuard.Views
             {
                 _powerNoticeText.Visibility = Visibility.Collapsed;
             }
-            var items = status == null ? Array.Empty<DeviceSummaryItem>() : status.Devices.Select(x => CreateDeviceItem(x, translator)).ToArray();
-            _deviceSummaryList.ItemsSource = items;
-            _noDevicesText.Visibility = items.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            ShowDevices(status, translator);
+            ShowQuestion(status, translator);
+            _offlineCard.Visibility = status != null && status.State == MonitorState.LocalNetworkOff && !settings.WakeClosedAdapters ? Visibility.Visible : Visibility.Collapsed;
+            _offlineHelp.Text = translator.Format("home.offlineHelp", settings.WakeCheckIntervalSeconds);
             _bootUpdatedText.Text = status != null ? translator["status.updated"] + ": " + StatusFormatter.FormatTimeOfDay(status.Updated) + "\n" + translator["status.boot"] + ": " + StatusFormatter.FormatDateTime(SystemClock.BootTime) : string.Empty;
+        }
+        private void ShowDevices(MonitorStatus status, Localization.Translator translator)
+        {
+            var items = status == null ? Array.Empty<DeviceSummaryItem>() : status.Devices.Select(x => CreateDeviceItem(x, translator)).ToArray();
+            _noDevicesText.Visibility = _session.Settings.Devices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            var content = string.Join("\n", items.Select(x => x.Id + x.Symbol + x.Name + x.Health));
+            if (string.Equals(content, _shownDevices, StringComparison.Ordinal))
+                return;
+            _shownDevices = content;
+            _deviceSummaryList.ItemsSource = items;
+        }
+        private void ShowQuestion(MonitorStatus status, Localization.Translator translator)
+        {
+            var network = status?.UnassignedWifiName ?? string.Empty;
+            _questionCard.Visibility = network.Length > 0 && _session.Settings.Devices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (network.Length == 0)
+                return;
+            var suggestedId = status.SuggestedDeviceId;
+            var candidates = _session.Settings.Devices.Where(x => x.WifiNetworks.Count > 0 || string.Equals(x.Id, suggestedId, StringComparison.Ordinal) || (x.CheckPing && x.ConnectedToDeviceId.Length == 0)).OrderBy(x => string.Equals(x.Id, suggestedId, StringComparison.Ordinal) ? 0 : x.WifiNetworks.Count > 0 ? 1 : 2).ToArray();
+            if (candidates.Length == 0)
+                candidates = _session.Settings.Devices.ToArray();
+            var content = string.Join("\n", new[] { network, suggestedId }.Concat(candidates.Select(x => x.Id + x.Name)));
+            if (string.Equals(content, _shownQuestion, StringComparison.Ordinal))
+                return;
+            _shownQuestion = content;
+            _questionText.Text = translator.Format("home.networkQuestion", network);
+            _questionButtons.Children.Clear();
+            foreach (var device in candidates)
+                AddAnswer(device.Name, string.Equals(device.Id, suggestedId, StringComparison.Ordinal), x => x.Devices = x.Devices.Select(y => string.Equals(y.Id, device.Id, StringComparison.Ordinal) ? WithNetwork(y, network) : y).ToArray());
+            AddAnswer(translator["home.networkAtHome"], false, x => x.HomeWifiNames = x.HomeWifiNames.Concat(new[] { network }).ToArray());
+            AddAnswer(translator["home.networkNotHome"], false, x => x.OtherWifiNames = x.OtherWifiNames.Concat(new[] { network }).ToArray());
+        }
+        private void AddAnswer(string text, bool isSuggested, Action<PowerGuardSettings> apply)
+        {
+            var button = new Button { Content = isSuggested ? _session.Translator.Format("home.networkSuggestion", text) : text, Margin = _answerMargin };
+            if (isSuggested)
+                button.Style = (Style)FindResource(_accentButton);
+            button.Click += (sender, e) => Change(apply);
+            _questionButtons.Children.Add(button);
+        }
+        private void Change(Action<PowerGuardSettings> apply)
+        {
+            var copy = PowerGuardSettings.FromJson(_session.Settings.ToJson());
+            apply(copy);
+            _session.Send(IpcMessage.SaveSettings(copy));
         }
         private DeviceSummaryItem CreateDeviceItem(DeviceStatus device, Localization.Translator translator)
         {
             if (device.Health == DeviceHealth.Working)
             {
                 var signalKey = device.Signal == DeviceSignalKind.DirectCable ? "status.signalDirectCable" : device.Signal == DeviceSignalKind.Wifi ? "status.signalWifi" : "status.signalPing";
-                return new DeviceSummaryItem("\u25CF", device.Name, translator.Format("status.deviceWorking", translator[signalKey]), (Brush)FindResource(_normalBrush));
+                return new DeviceSummaryItem(device.Id, "\u25CF", device.Name, translator.Format("status.deviceWorking", translator[signalKey]), (Brush)FindResource(_normalBrush), false);
             }
+            if (device.OtherDeviceAnswers)
+                return new DeviceSummaryItem(device.Id, StatusFormatter.GetSymbol(StatusLevel.BackupNetwork), device.Name, translator["status.deviceReplaced"], (Brush)FindResource(_attentionBrush), true);
             if (device.Health == DeviceHealth.NoResponse)
-                return new DeviceSummaryItem("\u2716", device.Name, translator["status.deviceNoResponse"], (Brush)FindResource(_alarmBrush));
-            return new DeviceSummaryItem("\u25C6", device.Name, translator["status.deviceUnknown"], (Brush)FindResource(_attentionBrush));
+                return new DeviceSummaryItem(device.Id, "\u2716", device.Name, translator["status.deviceNoResponse"], (Brush)FindResource(_alarmBrush), false);
+            return new DeviceSummaryItem(device.Id, "\u25C6", device.Name, translator["status.deviceUnknown"], (Brush)FindResource(_attentionBrush), false);
         }
-        private void SaveWatcherFlags(bool powerEnabled, bool internetEnabled)
+        private void SaveWatcherFlags(bool powerEnabled, bool internetEnabled) => Change(x =>
         {
-            var copy = PowerGuardSettings.FromJson(_session.Settings.ToJson());
-            copy.PowerWatcherEnabled = powerEnabled;
-            copy.InternetWatcherEnabled = internetEnabled;
-            _session.Send(IpcMessage.SaveSettings(copy));
-        }
+            x.PowerWatcherEnabled = powerEnabled;
+            x.InternetWatcherEnabled = internetEnabled;
+        });
         private void OnChanged(object sender, EventArgs e) => Refresh();
         private void OnPauseBothClick(object sender, RoutedEventArgs e)
         {
@@ -193,10 +243,15 @@ namespace TSN.PowerGuard.Views
             var internetOn = _session.Status?.InternetWatcherEnabled ?? _session.Settings.InternetWatcherEnabled;
             SaveWatcherFlags(powerOn, !internetOn);
         }
-        private void OnOpenDevicesClick(object sender, RoutedEventArgs e) => _openDevices();
+        private void OnCheckWhileOfflineClick(object sender, RoutedEventArgs e) => Change(x => x.WakeClosedAdapters = true);
+        private void OnTrustDeviceClick(object sender, RoutedEventArgs e) => _session.Send(IpcMessage.TrustDevice((string)((FrameworkElement)sender).Tag));
+        private void OnChooseDeviceClick(object sender, RoutedEventArgs e) => _openDevice((string)((FrameworkElement)sender).Tag);
+        private void OnOpenDevicesClick(object sender, RoutedEventArgs e) => _openDevice(null);
         private void OnOpenNetworksClick(object sender, RoutedEventArgs e) => _openNetworks();
         private void OnOpenWizardClick(object sender, RoutedEventArgs e) => _openWizard();
         private void OnTestAlertClick(object sender, RoutedEventArgs e) => _alerts.ShowTrial();
+
+        private static PowerDevice WithNetwork(PowerDevice device, string network) => new PowerDevice(device.Id, device.Name, device.Enabled, device.CheckPing, device.Address, device.ConnectedToDeviceId, true, device.WifiNetworks.Concat(new[] { new DeviceWifiNetwork(network, null) }), device.CheckDirectCable, device.DirectCableAdapterId);
 
         public void Detach()
         {
@@ -208,20 +263,24 @@ namespace TSN.PowerGuard.Views
 
         private sealed class DeviceSummaryItem
         {
-            public DeviceSummaryItem(string symbol, string name, string health, Brush brush)
+            public DeviceSummaryItem(string id, string symbol, string name, string health, Brush brush, bool isReplaced)
             {
+                Id = id;
                 Symbol = symbol;
                 Name = name;
                 Health = health;
                 Brush = brush;
+                ActionVisibility = isReplaced ? Visibility.Visible : Visibility.Collapsed;
             }
 
 
 
+            public string Id { get; }
             public string Symbol { get; }
             public string Name { get; }
             public string Health { get; }
             public Brush Brush { get; }
+            public Visibility ActionVisibility { get; }
         }
     }
 }

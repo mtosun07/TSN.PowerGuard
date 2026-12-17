@@ -32,6 +32,13 @@
         <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Padding" Value="14,6" />
+        <Setter Property="ContentTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <TextBlock Text="{Binding}" TextWrapping="Wrap" TextAlignment="Center" />
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -117,8 +124,22 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
 
+    <DataTemplate x:Key="WrappedText">
+        <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+    </DataTemplate>
+
     <Style TargetType="CheckBox">
         <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="ContentTemplate" Value="{StaticResource WrappedText}" />
+    </Style>
+
+    <Style TargetType="RadioButton">
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="ContentTemplate" Value="{StaticResource WrappedText}" />
+    </Style>
+
+    <Style TargetType="Expander">
+        <Setter Property="HeaderTemplate" Value="{StaticResource WrappedText}" />
     </Style>
 
     <Style x:Key="SectionTitle" TargetType="TextBlock">
@@ -130,6 +151,28 @@
     <Style x:Key="HelpText" TargetType="TextBlock">
         <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
         <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <Style x:Key="OptionalHelpText" TargetType="TextBlock" BasedOn="{StaticResource HelpText}">
+        <Setter Property="Margin" Value="0,2,0,0" />
+        <Style.Triggers>
+            <Trigger Property="Text" Value="">
+                <Setter Property="Visibility" Value="Collapsed" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="WrappedCell" TargetType="TextBlock">
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <Style x:Key="SaveBar" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="14,10" />
+        <Setter Property="Margin" Value="0,12,0,0" />
     </Style>
 
     <Style x:Key="Card" TargetType="Border">

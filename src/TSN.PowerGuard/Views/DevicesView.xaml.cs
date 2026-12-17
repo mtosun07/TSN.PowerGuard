@@ -15,23 +15,23 @@ using TSN.PowerGuard.Net;
 namespace TSN.PowerGuard.Views
 {
     /// <summary>
-    /// The My Devices tab: discovers local/nearby devices for selection-first addition, configures multi-signal detection
-    /// with contextual warnings, and runs immediate device checks.
+    /// The My Devices tab: adds devices that were found nearby, edits how each one is checked and tries it at once.
     /// </summary>
-    internal sealed partial class DevicesView : UserControl
+    internal sealed partial class DevicesView : UserControl, IEditorView
     {
         public DevicesView(AppSession session)
         {
             InitializeComponent();
             _session = session;
             _items = new ObservableCollection<DeviceItem>();
-            _discoveredBss = new List<WifiBssEntry>();
-            _physicalAdapters = new List<PhysicalAdapterInfo>();
+            _rows = new List<NetworkRow>();
+            _profilesToAdd = new List<string>();
             _deviceList.ItemsSource = _items;
-            RefreshDiscovery();
             LoadFromSettings(session.Settings);
             _session.SettingsChanged += OnSettingsChanged;
+            _session.StatusChanged += OnStatusChanged;
             _session.SaveCompleted += OnSaveCompleted;
+            IsVisibleChanged += OnVisibleChanged;
         }
 
 
@@ -39,116 +39,173 @@ namespace TSN.PowerGuard.Views
         private const string _normalBrush = "NormalBrush";
         private const string _alarmBrush = "AlertBrush";
         private const string _attentionBrush = "AttentionBrush";
+        private const int _strongSignal = -65;
 
         private readonly AppSession _session;
         private readonly ObservableCollection<DeviceItem> _items;
-        private readonly List<WifiBssEntry> _discoveredBss;
-        private readonly List<PhysicalAdapterInfo> _physicalAdapters;
+        private readonly List<NetworkRow> _rows;
+        private readonly List<string> _profilesToAdd;
+        private NetworkSurvey _survey;
+        private bool _surveying;
+        private bool _editsAddress;
         private bool _updatingFields;
         private bool _awaitingSave;
         private bool _dirty;
 
+        /// <inheritdoc/>
+        public bool HasUnsavedChanges => _dirty && !_awaitingSave;
 
 
-        private void RefreshDiscovery()
+
+        private DeviceStatus FindStatus(DeviceItem item) => _session.Settings.Devices.Any(x => string.Equals(x.Id, item.Id, StringComparison.Ordinal) && string.Equals(x.Address, item.Address, StringComparison.OrdinalIgnoreCase)) ? _session.Status?.Devices.FirstOrDefault(x => string.Equals(x.Id, item.Id, StringComparison.Ordinal)) : null;
+        private string GetCurrentAddress(DeviceItem item)
         {
-            var wlan = new WlanClient();
-            var adapters = new NetworkAdapters();
-            _discoveredBss.Clear();
-            var bss = wlan.GetVisibleNetworks();
-            if (!bss.AccessDenied)
-                _discoveredBss.AddRange(bss.Entries);
-            _physicalAdapters.Clear();
-            _physicalAdapters.AddRange(adapters.GetPhysicalAdapters().Where(x => x.Kind == PhysicalAdapterKind.Ethernet));
-            var translator = _session.Translator;
-            var discovered = new List<DiscoveredOption>();
-            var gateway = NetworkAdapters.GetDefaultGateway();
-            if (!string.IsNullOrEmpty(gateway))
-                discovered.Add(new DiscoveredOption(translator.Format("devices.discoveryGateway", gateway), () => new DeviceItem(new PowerDevice(null, "Modem", true, true, gateway, string.Empty, false, string.Empty, string.Empty, false, string.Empty))));
-            foreach (var entry in _discoveredBss.GroupBy(x => x.Ssid + "|" + x.Bssid, StringComparer.OrdinalIgnoreCase).Select(g => g.OrderByDescending(x => x.Rssi).First()).OrderByDescending(x => x.Rssi))
-                discovered.Add(new DiscoveredOption(translator.Format("devices.discoveryWifi", entry.Ssid, entry.Bssid), () => new DeviceItem(new PowerDevice(null, entry.Ssid, true, false, string.Empty, string.Empty, true, entry.Ssid, entry.Bssid, false, string.Empty))));
-            foreach (var nic in _physicalAdapters)
-                discovered.Add(new DiscoveredOption(translator.Format("devices.discoveryCable", nic.Name), () => new DeviceItem(new PowerDevice(null, nic.Name, true, false, string.Empty, string.Empty, false, string.Empty, string.Empty, true, nic.AdapterId))));
-            _discoveryCombo.ItemsSource = discovered;
-            if (discovered.Count > 0)
-                _discoveryCombo.SelectedIndex = 0;
-            var ssids = WlanClient.GetProfiles().Concat(_discoveredBss.Select(x => x.Ssid)).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray();
-            _ssidCombo.ItemsSource = ssids;
-            _adapterCombo.ItemsSource = new[] { new KeyValuePair<string, string>(string.Empty, string.Empty) }.Concat(_physicalAdapters.Select(x => new KeyValuePair<string, string>(x.AdapterId, x.Name))).ToArray();
+            var address = FindStatus(item)?.Address;
+            return string.IsNullOrEmpty(address) ? item.Address : address;
+        }
+        private async Task SurveyAsync()
+        {
+            if (_surveying)
+                return;
+            _surveying = true;
+            try
+            {
+                _survey = await Task.Run(() => NetworkSurvey.TakeQuick()).ConfigureAwait(true);
+                BindSelected(_deviceList.SelectedItem as DeviceItem);
+            }
+            finally
+            {
+                _surveying = false;
+            }
         }
         private void LoadFromSettings(PowerGuardSettings settings)
         {
+            var selectedId = (_deviceList.SelectedItem as DeviceItem)?.Id;
             _items.Clear();
             foreach (var device in settings.Devices)
                 _items.Add(new DeviceItem(device));
+            _profilesToAdd.Clear();
             _dirty = false;
-            if (_items.Count > 0)
-                _deviceList.SelectedIndex = 0;
-            else
+            _deviceList.SelectedItem = _items.FirstOrDefault(x => string.Equals(x.Id, selectedId, StringComparison.Ordinal)) ?? _items.FirstOrDefault();
+            if (_items.Count == 0)
                 BindSelected(null);
         }
-        private void RefreshParentList(DeviceItem selected)
+        private void ShowParents(DeviceItem selected)
         {
             var parents = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>(string.Empty, _session.Translator["devices.parentNone"]) };
-            foreach (var item in _items)
-                if (selected == null || !string.Equals(item.Id, selected.Id, StringComparison.Ordinal))
-                    parents.Add(new KeyValuePair<string, string>(item.Id, item.Name));
+            parents.AddRange(_items.Where(x => !string.Equals(x.Id, selected.Id, StringComparison.Ordinal)).Select(x => new KeyValuePair<string, string>(x.Id, x.Name)));
             _parentCombo.ItemsSource = parents;
+            _parentCombo.SelectedValue = selected.ConnectedToDeviceId;
+            if (_parentCombo.SelectedIndex < 0)
+                _parentCombo.SelectedIndex = 0;
         }
-        private void RefreshBssidList(string ssid)
+        private void ShowAdapters(DeviceItem selected)
         {
-            var bssids = new List<string> { string.Empty };
-            if (!string.IsNullOrWhiteSpace(ssid))
-                bssids.AddRange(_discoveredBss.Where(x => string.Equals(x.Ssid, ssid.Trim(), StringComparison.OrdinalIgnoreCase)).Select(x => x.Bssid).Distinct(StringComparer.OrdinalIgnoreCase));
-            _bssidCombo.ItemsSource = bssids;
+            var adapters = _survey == null ? new List<KeyValuePair<string, string>>() : _survey.WiredAdapters.Select(x => new KeyValuePair<string, string>(x.AdapterId, x.Name)).ToList();
+            if (selected.DirectCableAdapterId.Length > 0 && !adapters.Any(x => string.Equals(x.Key, selected.DirectCableAdapterId, StringComparison.OrdinalIgnoreCase)))
+                adapters.Add(new KeyValuePair<string, string>(selected.DirectCableAdapterId, selected.DirectCableAdapterId));
+            _adapterCombo.ItemsSource = adapters;
+            _adapterCombo.SelectedIndex = adapters.FindIndex(x => string.Equals(x.Key, selected.DirectCableAdapterId, StringComparison.OrdinalIgnoreCase));
         }
-        private void UpdateParentWarning(DeviceItem selected)
+        private bool IsBroadcastBySameDevice(DeviceItem item, string ssid)
         {
-            var parentId = _parentCombo.SelectedValue as string;
-            var parent = string.IsNullOrEmpty(parentId) ? null : _items.FirstOrDefault(x => string.Equals(x.Id, parentId, StringComparison.Ordinal));
-            if (parent == null || _pingCheck.IsChecked != true)
-            {
-                _parentWarning.Visibility = Visibility.Collapsed;
-                return;
-            }
-            _parentWarning.Text = StatusFormatter.GetSymbol(StatusLevel.Attention) + " " + _session.Translator.Format("devices.parentWarning", parent.Name);
-            _parentWarning.Visibility = Visibility.Visible;
+            var own = _survey.Networks.Where(x => item.Networks.Any(y => string.Equals(y.Ssid, x.Ssid, StringComparison.OrdinalIgnoreCase))).Select(x => x.Bssid).ToList();
+            var address = item.CheckPing ? GetCurrentAddress(item) : string.Empty;
+            own.AddRange(_survey.Neighbors.Where(x => string.Equals(x.IpAddress, address, StringComparison.OrdinalIgnoreCase)).Select(x => x.MacAddress));
+            return _survey.Networks.Any(x => string.Equals(x.Ssid, ssid, StringComparison.OrdinalIgnoreCase) && own.Any(y => MacAddress.AreSameDevice(x.Bssid, y)));
+        }
+        private DeviceItem FindOwner(DeviceItem item, string ssid) => _items.FirstOrDefault(x => x != item && x.CheckWifi && x.Networks.Any(y => string.Equals(y.Ssid, ssid, StringComparison.OrdinalIgnoreCase)));
+        private string DescribeNetwork(DeviceItem item, string ssid)
+        {
+            var owner = FindOwner(item, ssid);
+            if (owner != null)
+                return _session.Translator.Format("picker.existing", owner.Name);
+            var seen = _survey == null ? Array.Empty<WifiBssEntry>() : _survey.Networks.Where(x => string.Equals(x.Ssid, ssid, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (seen.Length == 0)
+                return _survey == null || _survey.AccessDenied ? string.Empty : _session.Translator["devices.networkNotVisible"];
+            if (!item.Networks.Any(x => string.Equals(x.Ssid, ssid, StringComparison.OrdinalIgnoreCase)) && IsBroadcastBySameDevice(item, ssid))
+                return _session.Translator["devices.sameDeviceHint"];
+            if (seen.All(_survey.MayBePhone))
+                return _session.Translator["picker.hintPhoneNetwork"];
+            return _survey.IsSaved(ssid) || IsBroadcastBySameDevice(item, ssid) ? _session.Translator["devices.networkVisible"] : _session.Translator["picker.hintNeighbor"];
+        }
+        private NetworkRow CreateRow(DeviceItem item, string ssid, string bssid, bool isSelected)
+        {
+            var translator = _session.Translator;
+            var transmitters = _survey?.GetTransmitters(ssid) ?? Array.Empty<WifiBssEntry>();
+            var options = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>(string.Empty, translator["devices.transmitterAny"]) };
+            options.AddRange(transmitters.Select(x => new KeyValuePair<string, string>(x.Bssid, translator.Format(x.Rssi >= _strongSignal ? "devices.transmitterNear" : "devices.transmitterFar", x.Bssid))));
+            if (bssid.Length > 0 && !options.Any(x => string.Equals(x.Key, bssid, StringComparison.OrdinalIgnoreCase)))
+                options.Add(new KeyValuePair<string, string>(bssid, translator.Format("devices.transmitterSaved", bssid)));
+            var row = new NetworkRow(ssid, options.First(x => string.Equals(x.Key, bssid, StringComparison.OrdinalIgnoreCase)).Key, DescribeNetwork(item, ssid), options, transmitters.Count > 1, isSelected);
+            row.PropertyChanged += OnNetworkChanged;
+            return row;
+        }
+        private void ShowNetworks(DeviceItem item)
+        {
+            foreach (var row in _rows)
+                row.PropertyChanged -= OnNetworkChanged;
+            _rows.Clear();
+            _rows.AddRange(item.Networks.Select(x => CreateRow(item, x.Ssid, x.Bssid, true)));
+            var others = _survey == null ? Array.Empty<string>() : _survey.Networks.Select(x => x.Ssid).Distinct(StringComparer.OrdinalIgnoreCase).Where(x => !item.Networks.Any(y => string.Equals(x, y.Ssid, StringComparison.OrdinalIgnoreCase))).ToArray();
+            var related = others.Where(x => IsBroadcastBySameDevice(item, x)).ToArray();
+            if (item.Networks.Count == 0 && related.Length == 0)
+                related = others.Where(x => _survey.IsSaved(x) && FindOwner(item, x) == null).ToArray();
+            _rows.AddRange(related.Select(x => CreateRow(item, x, string.Empty, false)));
+            _networkList.ItemsSource = _rows.ToArray();
+            var rest = others.Except(related, StringComparer.OrdinalIgnoreCase).Select(x => CreateRow(item, x, string.Empty, false)).ToArray();
+            _rows.AddRange(rest);
+            _otherNetworkList.ItemsSource = rest;
+            _otherNetworks.Header = _session.Translator.Format("devices.otherNetworks", rest.Length);
+        }
+        private void ShowAddress(DeviceItem item)
+        {
+            var showsEditor = _editsAddress || item.Address.Length == 0;
+            _addressSummary.Visibility = ToVisibility(!showsEditor);
+            _addressEditor.Visibility = ToVisibility(showsEditor);
+            _editAddressButton.Visibility = ToVisibility(!showsEditor);
+            var status = FindStatus(item);
+            _addressText.Text = status != null && status.OtherDeviceAnswers ? StatusFormatter.GetSymbol(StatusLevel.Attention) + " " + _session.Translator.Format("devices.addressTaken", status.Address) : _session.Translator.Format("devices.addressSummary", GetCurrentAddress(item));
+        }
+        private void ShowSections(DeviceItem item)
+        {
+            _pingDetails.Visibility = ToVisibility(item.CheckPing);
+            _wifiDetails.Visibility = ToVisibility(item.CheckWifi);
+            _cableDetails.Visibility = ToVisibility(item.CheckDirectCable);
+            _parentQuestion.Visibility = ToVisibility(!item.CheckWifi && !item.CheckDirectCable && _items.Count > 1);
+            _wifiOnlyNote.Visibility = ToVisibility(!item.CheckPing && !item.CheckDirectCable);
         }
         private void BindSelected(DeviceItem item)
         {
             _updatingFields = true;
             try
             {
+                _emptyEditorNote.Visibility = ToVisibility(item == null);
+                _editorPanel.Visibility = ToVisibility(item != null);
+                _removeButton.IsEnabled = item != null;
                 if (item == null)
-                {
-                    _editorPanel.Visibility = Visibility.Collapsed;
-                    _emptyEditorNote.Visibility = Visibility.Visible;
                     return;
-                }
-                _emptyEditorNote.Visibility = Visibility.Collapsed;
-                _editorPanel.Visibility = Visibility.Visible;
-                RefreshParentList(item);
                 _nameBox.Text = item.Name;
                 _enabledCheck.IsChecked = item.Enabled;
                 _pingCheck.IsChecked = item.CheckPing;
                 _addressBox.Text = item.Address;
-                _parentCombo.SelectedValue = item.ConnectedToDeviceId;
                 _wifiCheck.IsChecked = item.CheckWifi;
-                _ssidCombo.Text = item.WifiSsid;
-                RefreshBssidList(item.WifiSsid);
-                _bssidCombo.Text = item.WifiBssid;
                 _cableCheck.IsChecked = item.CheckDirectCable;
-                _adapterCombo.SelectedValue = item.DirectCableAdapterId;
-                _pingDetails.Visibility = item.CheckPing ? Visibility.Visible : Visibility.Collapsed;
-                _wifiDetails.Visibility = item.CheckWifi ? Visibility.Visible : Visibility.Collapsed;
-                _cableDetails.Visibility = item.CheckDirectCable ? Visibility.Visible : Visibility.Collapsed;
-                _testResult.Text = string.Empty;
-                UpdateParentWarning(item);
+                ShowParents(item);
+                ShowAdapters(item);
+                ShowNetworks(item);
+                ShowAddress(item);
+                ShowSections(item);
             }
             finally
             {
                 _updatingFields = false;
             }
+        }
+        private void MarkChanged()
+        {
+            _dirty = true;
+            _saveMessage.Visibility = Visibility.Collapsed;
         }
         private void CommitEditorToItem()
         {
@@ -157,118 +214,154 @@ namespace TSN.PowerGuard.Views
             item.Name = _nameBox.Text ?? string.Empty;
             item.Enabled = _enabledCheck.IsChecked == true;
             item.CheckPing = _pingCheck.IsChecked == true;
-            item.Address = _addressBox.Text ?? string.Empty;
+            item.Address = (_addressBox.Text ?? string.Empty).Trim();
             item.ConnectedToDeviceId = (_parentCombo.SelectedValue as string) ?? string.Empty;
             item.CheckWifi = _wifiCheck.IsChecked == true;
-            item.WifiSsid = _ssidCombo.Text ?? string.Empty;
-            item.WifiBssid = _bssidCombo.Text ?? string.Empty;
+            item.Networks = _rows.Where(x => x.IsSelected).Select(x => new DeviceWifiNetwork(x.Ssid, x.Bssid)).ToArray();
             item.CheckDirectCable = _cableCheck.IsChecked == true;
             item.DirectCableAdapterId = (_adapterCombo.SelectedValue as string) ?? string.Empty;
-            _dirty = true;
+            item.Refresh();
+            MarkChanged();
         }
-        private void OnSelectedDeviceChanged(object sender, SelectionChangedEventArgs e) => BindSelected(_deviceList.SelectedItem as DeviceItem);
+        private void Add(DeviceItem item)
+        {
+            _items.Add(item);
+            _deviceList.SelectedItem = item;
+            _deviceList.ScrollIntoView(item);
+            MarkChanged();
+        }
+        private void NameUnnamedDevices()
+        {
+            foreach (var item in _items.Where(x => string.IsNullOrWhiteSpace(x.Name)))
+            {
+                item.Name = item.CheckWifi && item.Networks.Count > 0 ? _session.Translator.Format("picker.transmitterName", item.Networks[0].Ssid) : _session.Translator.Format("device.defaultName", _items.IndexOf(item) + 1);
+                item.Refresh();
+            }
+            BindSelected(_deviceList.SelectedItem as DeviceItem);
+        }
+        private PowerDevice[] GetDevices() => _items.Select(x => x.ToModel()).ToArray();
+        private void ShowSaveMessage(string text, string brushKey)
+        {
+            _saveMessage.Text = text;
+            _saveMessage.Foreground = (Brush)FindResource(brushKey);
+            _saveMessage.Visibility = Visibility.Visible;
+        }
+        private async void OnVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (IsVisible)
+                await SurveyAsync().ConfigureAwait(true);
+        }
+        private void OnSelectedDeviceChanged(object sender, SelectionChangedEventArgs e)
+        {
+            _editsAddress = false;
+            _testResult.Text = string.Empty;
+            _otherNetworks.IsExpanded = false;
+            _editorScroll.ScrollToTop();
+            BindSelected(_deviceList.SelectedItem as DeviceItem);
+        }
         private void OnFieldEdited(object sender, RoutedEventArgs e) => CommitEditorToItem();
+        private void OnNetworkChanged(object sender, PropertyChangedEventArgs e) => CommitEditorToItem();
         private void OnMethodToggled(object sender, RoutedEventArgs e)
         {
-            if (_updatingFields)
+            if (_updatingFields || !(_deviceList.SelectedItem is DeviceItem item))
                 return;
-            _pingDetails.Visibility = _pingCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-            _wifiDetails.Visibility = _wifiCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-            _cableDetails.Visibility = _cableCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             CommitEditorToItem();
-            UpdateParentWarning(_deviceList.SelectedItem as DeviceItem);
+            ShowSections(item);
         }
-        private void OnParentChanged(object sender, SelectionChangedEventArgs e)
+        private void OnEditAddressClick(object sender, RoutedEventArgs e)
         {
-            CommitEditorToItem();
-            UpdateParentWarning(_deviceList.SelectedItem as DeviceItem);
-        }
-        private void OnSsidSelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (_updatingFields)
+            if (!(_deviceList.SelectedItem is DeviceItem item))
                 return;
-            var ssid = _ssidCombo.SelectedItem as string ?? _ssidCombo.Text;
-            RefreshBssidList(ssid);
-            CommitEditorToItem();
+            _editsAddress = true;
+            ShowAddress(item);
+            _addressBox.Focus();
         }
-        private void OnRefreshDiscoveryClick(object sender, RoutedEventArgs e) => RefreshDiscovery();
-        private void OnAddDiscoveredClick(object sender, RoutedEventArgs e)
+        private void OnChooseAddressClick(object sender, RoutedEventArgs e)
         {
-            if (!(_discoveryCombo.SelectedItem is DiscoveredOption option))
+            if (!(_deviceList.SelectedItem is DeviceItem item))
                 return;
-            var item = option.Create();
-            _items.Add(item);
-            _deviceList.SelectedItem = item;
-            _dirty = true;
+            var window = new AddDeviceWindow(_session, GetDevices().Where(x => !string.Equals(x.Id, item.Id, StringComparison.Ordinal)).ToArray(), true) { Owner = Window.GetWindow(this) };
+            if (window.ShowDialog() != true)
+                return;
+            _editsAddress = false;
+            _addressBox.Text = window.Address;
+            ShowAddress(item);
         }
-        private void OnAddCustomClick(object sender, RoutedEventArgs e)
+        private void OnAddNetworkClick(object sender, RoutedEventArgs e)
         {
-            var item = new DeviceItem(new PowerDevice(null, _session.Translator.Format("device.defaultName", _items.Count + 1), true, true, string.Empty, string.Empty, false, string.Empty, string.Empty, false, string.Empty));
-            _items.Add(item);
-            _deviceList.SelectedItem = item;
-            _dirty = true;
+            var name = _networkNameBox.Text.Trim();
+            if (name.Length == 0 || !(_deviceList.SelectedItem is DeviceItem item))
+                return;
+            if (!item.Networks.Any(x => string.Equals(x.Ssid, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                item.Networks = item.Networks.Concat(new[] { new DeviceWifiNetwork(name, null) }).ToArray();
+                item.Refresh();
+                MarkChanged();
+            }
+            _networkNameBox.Text = string.Empty;
+            BindSelected(item);
+        }
+        private void OnAddClick(object sender, RoutedEventArgs e)
+        {
+            var window = new AddDeviceWindow(_session, GetDevices(), false) { Owner = Window.GetWindow(this) };
+            if (window.ShowDialog() != true)
+                return;
+            if (window.IsManual)
+                Add(new DeviceItem(new PowerDevice(null, _session.Translator.Format("device.defaultName", _items.Count + 1), true, true, string.Empty, null, false, null, false, null)));
+            foreach (var device in window.Devices)
+                Add(new DeviceItem(device));
+            _profilesToAdd.AddRange(window.Profiles);
         }
         private void OnRemoveClick(object sender, RoutedEventArgs e)
         {
             if (!(_deviceList.SelectedItem is DeviceItem item))
                 return;
+            var index = _items.IndexOf(item);
+            foreach (var child in _items.Where(x => string.Equals(x.ConnectedToDeviceId, item.Id, StringComparison.Ordinal)))
+                child.ConnectedToDeviceId = string.Empty;
             _items.Remove(item);
-            _dirty = true;
-            if (_items.Count > 0)
-                _deviceList.SelectedIndex = 0;
-            else
+            MarkChanged();
+            _deviceList.SelectedIndex = Math.Min(index, _items.Count - 1);
+            if (_items.Count == 0)
                 BindSelected(null);
         }
         private async void OnTestNowClick(object sender, RoutedEventArgs e)
         {
             if (!(_deviceList.SelectedItem is DeviceItem item))
                 return;
-            CommitEditorToItem();
             var device = item.ToModel();
+            var status = FindStatus(item);
+            var address = GetCurrentAddress(item);
             var timeout = _session.Settings.PingTimeoutMs;
+            var translator = _session.Translator;
             _testButton.IsEnabled = false;
+            _testResult.Text = translator["devices.testing"];
+            _testResult.Foreground = (Brush)FindResource(_attentionBrush);
             try
             {
-                var result = await Task.Run(() => ProbeDevice(device, timeout)).ConfigureAwait(true);
-                if (result != null)
-                {
-                    _testResult.Text = "\u2713 " + _session.Translator.Format("devices.testWorking", result);
-                    _testResult.Foreground = (Brush)FindResource(_normalBrush);
-                }
-                else
-                {
-                    _testResult.Text = "\u2716 " + _session.Translator["devices.testFailed"];
-                    _testResult.Foreground = (Brush)FindResource(_alarmBrush);
-                }
+                var result = await Task.Run(() => DeviceTester.TestAsync(device, address, timeout)).ConfigureAwait(true);
+                if (!ReferenceEquals(_deviceList.SelectedItem, item))
+                    return;
+                var isOther = result != null && status != null && status.OtherDeviceAnswers && string.Equals(result, address, StringComparison.OrdinalIgnoreCase);
+                _testResult.Text = isOther ? StatusFormatter.GetSymbol(StatusLevel.Attention) + " " + translator.Format("devices.addressTaken", address) : result != null ? "✓ " + translator.Format("devices.testWorking", result) : "✖ " + translator["devices.testFailed"];
+                _testResult.Foreground = (Brush)FindResource(isOther ? _attentionBrush : result != null ? _normalBrush : _alarmBrush);
             }
             finally
             {
                 _testButton.IsEnabled = true;
             }
         }
-        private void OnSaveClick(object sender, RoutedEventArgs e)
-        {
-            CommitEditorToItem();
-            var copy = PowerGuardSettings.FromJson(_session.Settings.ToJson());
-            copy.Devices = _items.Select(x => x.ToModel()).ToArray();
-            _awaitingSave = true;
-            _saveButton.IsEnabled = false;
-            if (!_session.Send(IpcMessage.SaveSettings(copy)))
-            {
-                _awaitingSave = false;
-                _saveButton.IsEnabled = true;
-                ShowSaveMessage(_session.Translator["status.noService"], _alarmBrush);
-            }
-        }
-        private void OnReloadClick(object sender, RoutedEventArgs e)
-        {
-            LoadFromSettings(_session.Settings);
-            _saveMessage.Visibility = Visibility.Collapsed;
-        }
+        private void OnSaveClick(object sender, RoutedEventArgs e) => Save();
+        private void OnReloadClick(object sender, RoutedEventArgs e) => Discard();
         private void OnSettingsChanged(object sender, EventArgs e)
         {
             if (!_dirty && !_awaitingSave)
                 LoadFromSettings(_session.Settings);
+        }
+        private void OnStatusChanged(object sender, EventArgs e)
+        {
+            if (IsVisible && !_editsAddress && _deviceList.SelectedItem is DeviceItem item)
+                ShowAddress(item);
         }
         private void OnSaveCompleted(object sender, SaveResultEventArgs e)
         {
@@ -280,201 +373,150 @@ namespace TSN.PowerGuard.Views
             if (e.IsSaved)
             {
                 _dirty = false;
-                var lines = new[] { "\u2713 " + translator["devices.saveSuccess"] }.Concat(e.Notes.Select(x => "\u25B2 " + translator.Format(x)));
+                _editsAddress = false;
+                _profilesToAdd.Clear();
+                BindSelected(_deviceList.SelectedItem as DeviceItem);
+                var lines = new[] { "✓ " + translator["devices.saveSuccess"] }.Concat(e.Notes.Select(x => "▲ " + translator.Format(x)));
                 ShowSaveMessage(string.Join(Environment.NewLine, lines), e.Notes.Count > 0 ? _attentionBrush : _normalBrush);
             }
             else
             {
-                ShowSaveMessage("\u2716 " + string.Join(Environment.NewLine, e.Errors.Select(x => translator.Format(x))), _alarmBrush);
+                ShowSaveMessage("✖ " + string.Join(Environment.NewLine, e.Errors.Select(x => translator.Format(x))), _alarmBrush);
             }
-        }
-        private void ShowSaveMessage(string text, string brushKey)
-        {
-            _saveMessage.Text = text;
-            _saveMessage.Foreground = (Brush)FindResource(brushKey);
-            _saveMessage.Visibility = Visibility.Visible;
         }
 
-        private static string ProbeDevice(PowerDevice device, int timeoutMs)
-        {
-            if (device.HasDirectCable)
-            {
-                var nic = new NetworkAdapters().GetPhysicalAdapters().FirstOrDefault(x => string.Equals(x.AdapterId, device.DirectCableAdapterId, StringComparison.OrdinalIgnoreCase));
-                if (nic != null && nic.IsEnabled && nic.IsMediaConnected)
-                    return nic.Name;
-            }
-            if (device.HasPing && SettingsValidator.IsValidAddress(device.Address) && new Pinger().Ping(new[] { device.Address }, timeoutMs, 2)[0])
-                return device.Address;
-            if (device.HasWifi)
-            {
-                var wlan = new WlanClient();
-                wlan.StartScan();
-                System.Threading.Thread.Sleep(2500);
-                var matched = wlan.GetVisibleNetworks().Entries.FirstOrDefault(x => string.Equals(x.Ssid, device.WifiSsid, StringComparison.OrdinalIgnoreCase) && (string.IsNullOrEmpty(device.WifiBssid) || string.Equals(x.Bssid, device.WifiBssid, StringComparison.OrdinalIgnoreCase)));
-                if (matched != null)
-                    return matched.Ssid;
-            }
-            return null;
-        }
+        private static Visibility ToVisibility(bool isVisible) => isVisible ? Visibility.Visible : Visibility.Collapsed;
 
+        /// <summary>Selects a device in the list.</summary>
+        /// <param name="deviceId">The identifier of the device, or <see langword="null"/> to keep the selection.</param>
+        public void Select(string deviceId)
+        {
+            var item = _items.FirstOrDefault(x => string.Equals(x.Id, deviceId, StringComparison.Ordinal));
+            if (item != null)
+                _deviceList.SelectedItem = item;
+        }
+        /// <inheritdoc/>
+        public bool Save()
+        {
+            NameUnnamedDevices();
+            var copy = PowerGuardSettings.FromJson(_session.Settings.ToJson());
+            copy.Devices = GetDevices();
+            copy.Networks = copy.Networks.Concat(_profilesToAdd.Distinct(StringComparer.OrdinalIgnoreCase).Where(x => !copy.Networks.Any(y => string.Equals(y.WifiProfile, x, StringComparison.OrdinalIgnoreCase))).Select(x => new MonitoredNetwork(null, x, NetworkTargetKind.Wifi, x, string.Empty, true))).ToArray();
+            _awaitingSave = true;
+            _saveButton.IsEnabled = false;
+            if (_session.Send(IpcMessage.SaveSettings(copy)))
+                return true;
+            _awaitingSave = false;
+            _saveButton.IsEnabled = true;
+            ShowSaveMessage(_session.Translator["status.noService"], _alarmBrush);
+            return false;
+        }
+        /// <inheritdoc/>
+        public void Discard()
+        {
+            _editsAddress = false;
+            LoadFromSettings(_session.Settings);
+            _saveMessage.Visibility = Visibility.Collapsed;
+        }
         public void Detach()
         {
             _session.SettingsChanged -= OnSettingsChanged;
+            _session.StatusChanged -= OnStatusChanged;
             _session.SaveCompleted -= OnSaveCompleted;
         }
 
 
 
-        private sealed class DiscoveredOption
+        private sealed class NetworkRow : INotifyPropertyChanged
         {
-            public DiscoveredOption(string label, Func<DeviceItem> create)
+            public NetworkRow(string ssid, string bssid, string hint, IReadOnlyList<KeyValuePair<string, string>> transmitters, bool hasSeveralTransmitters, bool isSelected)
             {
-                Label = label;
-                Create = create;
+                Ssid = ssid;
+                Hint = hint;
+                Transmitters = transmitters;
+                _bssid = bssid;
+                _hasSeveralTransmitters = hasSeveralTransmitters;
+                _isSelected = isSelected;
             }
 
 
 
-            public string Label { get; }
-            public Func<DeviceItem> Create { get; }
+            private readonly bool _hasSeveralTransmitters;
+            private string _bssid;
+            private bool _isSelected;
+
+            public event PropertyChangedEventHandler PropertyChanged;
+
+            public string Ssid { get; }
+            public string Hint { get; }
+            public IReadOnlyList<KeyValuePair<string, string>> Transmitters { get; }
+            public string Bssid
+            {
+                get => _bssid;
+                set
+                {
+                    if (value == null || string.Equals(_bssid, value, StringComparison.Ordinal))
+                        return;
+                    _bssid = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Bssid)));
+                }
+            }
+            public bool IsSelected
+            {
+                get => _isSelected;
+                set
+                {
+                    if (_isSelected == value)
+                        return;
+                    _isSelected = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TransmitterVisibility)));
+                }
+            }
+            public Visibility TransmitterVisibility => ToVisibility(_isSelected && _hasSeveralTransmitters);
         }
 
         private sealed class DeviceItem : INotifyPropertyChanged
         {
             public DeviceItem(PowerDevice device)
             {
-                _id = device.Id;
-                _name = device.Name;
-                _enabled = device.Enabled;
-                _checkPing = device.CheckPing;
-                _address = device.Address;
-                _connectedToDeviceId = device.ConnectedToDeviceId;
-                _checkWifi = device.CheckWifi;
-                _wifiSsid = device.WifiSsid;
-                _wifiBssid = device.WifiBssid;
-                _checkDirectCable = device.CheckDirectCable;
-                _directCableAdapterId = device.DirectCableAdapterId;
+                Id = device.Id;
+                Name = device.Name;
+                Enabled = device.Enabled;
+                CheckPing = device.CheckPing;
+                Address = device.Address;
+                ConnectedToDeviceId = device.ConnectedToDeviceId;
+                CheckWifi = device.CheckWifi;
+                Networks = device.WifiNetworks;
+                CheckDirectCable = device.CheckDirectCable;
+                DirectCableAdapterId = device.DirectCableAdapterId;
             }
 
 
-
-            private readonly string _id;
-            private string _name;
-            private bool _enabled;
-            private bool _checkPing;
-            private string _address;
-            private string _connectedToDeviceId;
-            private bool _checkWifi;
-            private string _wifiSsid;
-            private string _wifiBssid;
-            private bool _checkDirectCable;
-            private string _directCableAdapterId;
 
             public event PropertyChangedEventHandler PropertyChanged;
 
-            public string Id => _id;
-            public string Name
-            {
-                get => _name;
-                set
-                {
-                    _name = value;
-                    Notify();
-                }
-            }
-            public bool Enabled
-            {
-                get => _enabled;
-                set
-                {
-                    _enabled = value;
-                    Notify();
-                }
-            }
-            public bool CheckPing
-            {
-                get => _checkPing;
-                set
-                {
-                    _checkPing = value;
-                    Notify();
-                }
-            }
-            public string Address
-            {
-                get => _address;
-                set
-                {
-                    _address = value;
-                    Notify();
-                }
-            }
-            public string ConnectedToDeviceId
-            {
-                get => _connectedToDeviceId;
-                set
-                {
-                    _connectedToDeviceId = value;
-                    Notify();
-                }
-            }
-            public bool CheckWifi
-            {
-                get => _checkWifi;
-                set
-                {
-                    _checkWifi = value;
-                    Notify();
-                }
-            }
-            public string WifiSsid
-            {
-                get => _wifiSsid;
-                set
-                {
-                    _wifiSsid = value;
-                    Notify();
-                }
-            }
-            public string WifiBssid
-            {
-                get => _wifiBssid;
-                set
-                {
-                    _wifiBssid = value;
-                    Notify();
-                }
-            }
-            public bool CheckDirectCable
-            {
-                get => _checkDirectCable;
-                set
-                {
-                    _checkDirectCable = value;
-                    Notify();
-                }
-            }
-            public string DirectCableAdapterId
-            {
-                get => _directCableAdapterId;
-                set
-                {
-                    _directCableAdapterId = value;
-                    Notify();
-                }
-            }
-            public string DisplayTitle => (_enabled ? "\u25CF " : "\u25A0 ") + (string.IsNullOrWhiteSpace(_name) ? "-" : _name);
-            public string SummaryLine => string.Join(" / ", new[] { _checkPing ? _address : null, _checkWifi ? _wifiSsid : null, _checkDirectCable ? "\u2713" : null }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            public string Id { get; }
+            public string Name { get; set; }
+            public bool Enabled { get; set; }
+            public bool CheckPing { get; set; }
+            public string Address { get; set; }
+            public string ConnectedToDeviceId { get; set; }
+            public bool CheckWifi { get; set; }
+            public IReadOnlyList<DeviceWifiNetwork> Networks { get; set; }
+            public bool CheckDirectCable { get; set; }
+            public string DirectCableAdapterId { get; set; }
+            public string DisplayTitle => (Enabled ? "● " : "■ ") + (string.IsNullOrWhiteSpace(Name) ? "-" : Name);
+            public string SummaryLine => string.Join(", ", new[] { CheckPing ? Address : null }.Concat(CheckWifi ? Networks.Select(x => x.Ssid) : Enumerable.Empty<string>()).Concat(new[] { CheckDirectCable ? App.Texts["status.signalDirectCable"] : null }).Where(x => !string.IsNullOrWhiteSpace(x)));
 
 
 
-            private void Notify()
+            public void Refresh()
             {
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplayTitle)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SummaryLine)));
             }
-
-            public PowerDevice ToModel() => new PowerDevice(_id, _name, _enabled, _checkPing, _address, _connectedToDeviceId, _checkWifi, _wifiSsid, _wifiBssid, _checkDirectCable, _directCableAdapterId);
+            public PowerDevice ToModel() => new PowerDevice(Id, Name, Enabled, CheckPing, Address, CheckWifi || CheckDirectCable ? string.Empty : ConnectedToDeviceId, CheckWifi, Networks, CheckDirectCable, DirectCableAdapterId);
         }
     }
 }

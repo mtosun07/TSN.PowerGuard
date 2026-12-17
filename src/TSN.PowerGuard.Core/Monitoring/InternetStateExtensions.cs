@@ -19,7 +19,8 @@ namespace TSN.PowerGuard.Monitoring
             [InternetState.BackupOnline] = "backupOnline",
             [InternetState.Switching] = "switching",
             [InternetState.Offline] = "offline",
-            [InternetState.LocalNetworkOff] = "localNetworkOff"
+            [InternetState.LocalNetworkOff] = "localNetworkOff",
+            [InternetState.Checking] = "checking"
         };
         private static readonly Dictionary<string, InternetState> _fromCode = CreateReverseMap();
 

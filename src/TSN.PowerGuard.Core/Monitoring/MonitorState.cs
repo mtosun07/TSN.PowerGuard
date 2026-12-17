@@ -38,6 +38,8 @@
         /// <summary>The final warning before the shutdown at the UPS limit is shown.</summary>
         FinalWarning = 15,
         /// <summary>A full check (including Wi-Fi scan or adapter wake) is in progress before deciding.</summary>
-        Checking = 16
+        Checking = 16,
+        /// <summary>Protection waits because the computer is connected to a network that is not recognized as the home network.</summary>
+        UnknownNetwork = 17
     }
 }

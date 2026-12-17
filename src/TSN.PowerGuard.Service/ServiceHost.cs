@@ -33,7 +33,7 @@ namespace TSN.PowerGuard.Service
             var wifi = new WlanClient();
             var adapters = new NetworkAdapters();
             _server = new IpcServer(AppPaths.PipeName);
-            _monitor = new PowerMonitor(_settings, clock, pinger, wifi, adapters, _log, new SystemShutdown(() => _translator[_shutdownCommentKey]), new SessionLauncher(_server, Path.Combine(AppDomain.CurrentDomain.BaseDirectory, _applicationFile)), new FileAdapterStateStore(AppPaths.StateFile), SystemClock.Uptime);
+            _monitor = new PowerMonitor(_settings, clock, pinger, wifi, adapters, _log, new SystemShutdown(() => _translator[_shutdownCommentKey]), new SessionLauncher(_server, Path.Combine(AppDomain.CurrentDomain.BaseDirectory, _applicationFile)), new FileAdapterStateStore(AppPaths.StateFile), new FileLearnedDeviceStore(AppPaths.LearnedDevicesFile), new LanSweeper(), SystemClock.Uptime);
             _internetMonitor = new InternetMonitor(_settings, clock, pinger, wifi, adapters, _log, new FileMetricStateStore(AppPaths.StateFile));
             _cancellation = new CancellationTokenSource();
             _thread = new Thread(Watch) { IsBackground = true, Name = nameof(PowerMonitor) };
@@ -48,6 +48,7 @@ namespace TSN.PowerGuard.Service
         private const int _versionFieldCount = 3;
 
         private static readonly TimeSpan _stopTimeout = TimeSpan.FromSeconds(10);
+        private static readonly string _serviceVersion = typeof(ServiceHost).Assembly.GetName().Version.ToString(_versionFieldCount);
 
         private readonly object _gate;
         private readonly DateTime _bootTime;
@@ -91,7 +92,7 @@ namespace TSN.PowerGuard.Service
                     _monitor.ApplySettings(settings);
                     _internetMonitor.ApplySettings(settings);
                     _log.Write(EventIds.SettingsSaved);
-                    _server.Broadcast(IpcMessage.Settings(settings));
+                    _server.Broadcast(IpcMessage.Settings(settings, _serviceVersion));
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
@@ -120,7 +121,7 @@ namespace TSN.PowerGuard.Service
             {
                 case IpcMessageTypes.Hello:
                     lock (_gate)
-                        e.Channel.Send(IpcMessage.Settings(_settings));
+                        e.Channel.Send(IpcMessage.Settings(_settings, _serviceVersion));
                     e.Channel.Send(IpcMessage.Status(CombinedStatus()));
                     break;
                 case IpcMessageTypes.Pause when e.Message.TryGetMinutes(out var minutes):
@@ -148,6 +149,9 @@ namespace TSN.PowerGuard.Service
                     break;
                 case IpcMessageTypes.SmallWindowClosed:
                     _monitor.NotifySmallWindowClosed();
+                    break;
+                case IpcMessageTypes.TrustDevice:
+                    _monitor.TrustDevice(e.Message.DeviceId);
                     break;
                 case IpcMessageTypes.SaveSettings when e.Message.TryGetSettings(out var settings):
                     Save(e.Channel, settings);
@@ -191,7 +195,7 @@ namespace TSN.PowerGuard.Service
         {
             if (Interlocked.CompareExchange(ref _state, 1, 0) != 0)
                 return;
-            _log.Write(EventIds.WatcherStarted, typeof(ServiceHost).Assembly.GetName().Version.ToString(_versionFieldCount));
+            _log.Write(EventIds.WatcherStarted, _serviceVersion);
             if (_migratedLegacy)
                 _log.Write(EventIds.SettingsMigrated);
             var powerPause = WatcherStateFile.LoadPowerPause(AppPaths.StateFile, DateTime.Now, _bootTime);

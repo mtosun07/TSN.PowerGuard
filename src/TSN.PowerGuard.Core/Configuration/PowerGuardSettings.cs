@@ -6,7 +6,7 @@ using TSN.PowerGuard.Json;
 namespace TSN.PowerGuard.Configuration
 {
     /// <summary>
-    /// The settings of TSN PowerGuard 2.0, as stored in <c>config.json</c>.
+    /// The settings of TSN PowerGuard, as stored in <c>config.json</c>.
     /// </summary>
     /// <remarks>
     /// Every number is kept within the range that <see cref="SettingCatalog"/> defines for it: a value outside the
@@ -22,6 +22,8 @@ namespace TSN.PowerGuard.Configuration
             _toggles = new Dictionary<string, bool>(StringComparer.Ordinal);
             _devices = Array.Empty<PowerDevice>();
             _networks = Array.Empty<MonitoredNetwork>();
+            _homeWifiNames = Array.Empty<string>();
+            _otherWifiNames = Array.Empty<string>();
             _internetProbeAddresses = _defaultProbeAddresses;
             ResetToDefaults();
         }
@@ -32,6 +34,8 @@ namespace TSN.PowerGuard.Configuration
         private const string _timingPresetKey = "TimingPreset";
         private const string _devicesKey = "Devices";
         private const string _networksKey = "Networks";
+        private const string _homeWifiNamesKey = "HomeWifiNames";
+        private const string _otherWifiNamesKey = "OtherWifiNames";
         private const string _probeAddressesKey = "InternetProbeAddresses";
         private const string _legacyEnabledKey = "Enabled";
         private const string _legacyUplinksKey = "Uplinks";
@@ -52,6 +56,8 @@ namespace TSN.PowerGuard.Configuration
         private TimingPreset _timingPreset;
         private PowerDevice[] _devices;
         private MonitoredNetwork[] _networks;
+        private string[] _homeWifiNames;
+        private string[] _otherWifiNames;
         private string[] _internetProbeAddresses;
 
         /// <summary>The current settings schema version.</summary>
@@ -235,6 +241,18 @@ namespace TSN.PowerGuard.Configuration
             get => _networks;
             set => _networks = value == null ? Array.Empty<MonitoredNetwork>() : value.Where(x => x != null).ToArray();
         }
+        /// <summary>Gets or sets the names of Wi-Fi networks the user confirmed as reaching the home network although no watched device broadcasts them.</summary>
+        public IReadOnlyList<string> HomeWifiNames
+        {
+            get => _homeWifiNames;
+            set => _homeWifiNames = CleanNames(value);
+        }
+        /// <summary>Gets or sets the names of Wi-Fi networks the user declared as not belonging to the home network, such as a phone sharing its connection.</summary>
+        public IReadOnlyList<string> OtherWifiNames
+        {
+            get => _otherWifiNames;
+            set => _otherWifiNames = CleanNames(value);
+        }
         /// <summary>Gets or sets the external IP addresses used to check internet connectivity. <see langword="null"/> or empty falls back to <see cref="DefaultInternetProbeAddresses"/>.</summary>
         public IReadOnlyList<string> InternetProbeAddresses
         {
@@ -272,6 +290,8 @@ namespace TSN.PowerGuard.Configuration
             _numbers[nameof(CustomOutageSeconds)] = _numbers[nameof(OutageSeconds)];
             _numbers[nameof(CustomWarningSeconds)] = _numbers[nameof(WarningSeconds)];
         }
+        private static string[] CleanNames(IReadOnlyList<string> names) => names == null ? Array.Empty<string>() : names.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        private static string[] ReadNames(JsonValue json) => json == null || !json.IsArray ? Array.Empty<string>() : json.Items.Select(x => x.ToText()).ToArray();
         private static SettingDefinition Require(SettingDefinition definition, SettingKind kind) => definition == null ? throw new ArgumentNullException(nameof(definition)) : definition.Kind != kind || !ReferenceEquals(SettingCatalog.Find(definition.Key), definition) ? throw new ArgumentException("The setting does not hold a value of this kind.", nameof(definition)) : definition;
         private static IEnumerable<JsonValue> ReadObjects(JsonValue json) => json == null ? Enumerable.Empty<JsonValue>() : json.IsObject ? new[] { json } : json.Items.Where(x => x.IsObject);
         private static void ReadScalar(PowerGuardSettings settings, SettingDefinition definition, JsonValue value)
@@ -387,6 +407,8 @@ namespace TSN.PowerGuard.Configuration
             members.Add(new KeyValuePair<string, JsonValue>(_probeAddressesKey, JsonValue.FromArray(_internetProbeAddresses.Select(JsonValue.FromString))));
             members.Add(new KeyValuePair<string, JsonValue>(_devicesKey, JsonValue.FromArray(_devices.Select(x => x.ToJson()))));
             members.Add(new KeyValuePair<string, JsonValue>(_networksKey, JsonValue.FromArray(_networks.Select(x => x.ToJson()))));
+            members.Add(new KeyValuePair<string, JsonValue>(_homeWifiNamesKey, JsonValue.FromArray(_homeWifiNames.Select(JsonValue.FromString))));
+            members.Add(new KeyValuePair<string, JsonValue>(_otherWifiNamesKey, JsonValue.FromArray(_otherWifiNames.Select(JsonValue.FromString))));
             return JsonValue.FromObject(members);
         }
 
@@ -423,6 +445,8 @@ namespace TSN.PowerGuard.Configuration
             }
             settings._devices = ReadObjects(json[_devicesKey]).Select(PowerDevice.FromJson).ToArray();
             settings._networks = ReadObjects(json[_networksKey]).Select(MonitoredNetwork.FromJson).ToArray();
+            settings.HomeWifiNames = ReadNames(json[_homeWifiNamesKey]);
+            settings.OtherWifiNames = ReadNames(json[_otherWifiNamesKey]);
             var parsedPreset = TimingPresetExtensions.ParseTimingPreset(json[_timingPresetKey]?.ToText());
             if (parsedPreset.TryGetTimings(out var presetOutage, out var presetWarning))
                 settings._timingPreset = settings.OutageSeconds == presetOutage && settings.WarningSeconds == presetWarning ? parsedPreset : TimingPreset.Custom;

@@ -1,0 +1,36 @@
+﻿<UserControl x:Class="TSN.PowerGuard.Views.DevicePicker"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:TSN.PowerGuard">
+    <UserControl.Resources>
+        <DataTemplate x:Key="DeviceRow">
+            <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="4,8">
+                <CheckBox IsChecked="{Binding IsSelected}" IsEnabled="{Binding CanSelect}" ContentTemplate="{x:Null}" AutomationProperties.Name="{Binding Name}">
+                    <StackPanel Margin="4,0,0,0">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Detail}" Style="{StaticResource OptionalHelpText}" />
+                        <TextBlock Text="{Binding Existing}" Style="{StaticResource OptionalHelpText}" />
+                        <TextBlock Text="{Binding Hint}" Style="{StaticResource OptionalHelpText}" Foreground="{StaticResource AttentionBrush}" />
+                    </StackPanel>
+                </CheckBox>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+    <StackPanel>
+        <TextBlock x:Name="_searching" Style="{StaticResource HelpText}" Text="{l:Text picker.searching}" Margin="0,0,0,6" />
+        <TextBlock x:Name="_denied" Text="{l:Text status.locationDenied}" Foreground="{StaticResource AttentionBrush}" TextWrapping="Wrap" Margin="0,0,0,6" Visibility="Collapsed" />
+        <TextBlock x:Name="_none" Style="{StaticResource HelpText}" Text="{l:Text picker.none}" Margin="0,0,0,6" Visibility="Collapsed" />
+        <ItemsControl x:Name="_mainList" ItemTemplate="{StaticResource DeviceRow}" />
+        <Expander x:Name="_hostExpander" Margin="0,10,0,0" Visibility="Collapsed">
+            <StackPanel Margin="0,4,0,0">
+                <TextBlock Style="{StaticResource HelpText}" Text="{l:Text picker.hostsHelp}" />
+                <ItemsControl x:Name="_hostList" ItemTemplate="{StaticResource DeviceRow}" />
+            </StackPanel>
+        </Expander>
+        <Expander x:Name="_nearbyExpander" Margin="0,10,0,0" Visibility="Collapsed">
+            <ItemsControl x:Name="_nearbyList" ItemTemplate="{StaticResource DeviceRow}" Margin="0,4,0,0" />
+        </Expander>
+        <CheckBox x:Name="_addNetworks" Content="{l:Text picker.addNetworks}" Margin="0,12,0,0" />
+    </StackPanel>
+</UserControl>

@@ -40,6 +40,13 @@ namespace TSN.PowerGuard.Net
         private const int _maximumRadioCount = 64;
         private const int _maximumSsidLength = 32;
         private const int _bssidLength = 6;
+        private const long _connectScanHoldMilliseconds = 6000;
+        private const long _maximumScanHoldMilliseconds = 15000;
+
+        private readonly object _wlanSync = new object();
+        private string _connectingProfile;
+        private long _connectingUntilTick;
+        private long _firstDeferredTick;
 
 
 
@@ -158,6 +165,26 @@ namespace TSN.PowerGuard.Net
             return NativeMethods.WlanConnect(client, ref id, ref parameters, IntPtr.Zero) == 0;
         }
 
+        private bool IsConnecting(WlanClientHandle client)
+        {
+            lock (_wlanSync)
+            {
+                var now = (long)NativeMethods.GetTickCount64();
+                if (now >= _connectingUntilTick || GetInterfaces(client).Any(x => string.Equals(ReadAdapterState(client, x).ConnectedProfile, _connectingProfile, StringComparison.OrdinalIgnoreCase)))
+                {
+                    _connectingUntilTick = 0;
+                    _firstDeferredTick = 0;
+                    return false;
+                }
+                if (_firstDeferredTick == 0)
+                    _firstDeferredTick = now;
+                if (now - _firstDeferredTick < _maximumScanHoldMilliseconds)
+                    return true;
+                _firstDeferredTick = 0;
+                return false;
+            }
+        }
+
         internal static bool IsRadioOff(Guid interfaceId)
         {
             using (var client = Open())
@@ -182,6 +209,8 @@ namespace TSN.PowerGuard.Net
             {
                 if (client == null)
                     return WifiScanOutcome.NoUsableAdapter;
+                if (IsConnecting(client))
+                    return WifiScanOutcome.Deferred;
                 var usable = GetInterfaces(client).Where(x =>
                 {
                     ReadRadioState(client, x, out var softwareOn, out var hardwareOn);
@@ -258,6 +287,11 @@ namespace TSN.PowerGuard.Net
         {
             if (string.IsNullOrEmpty(profile))
                 return false;
+            lock (_wlanSync)
+            {
+                _connectingProfile = profile;
+                _connectingUntilTick = (long)NativeMethods.GetTickCount64() + _connectScanHoldMilliseconds;
+            }
             using (var client = Open())
             {
                 if (client == null)

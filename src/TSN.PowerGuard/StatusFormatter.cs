@@ -61,6 +61,8 @@ namespace TSN.PowerGuard
                 case MonitorState.Paused:
                 case MonitorState.Checking:
                 case MonitorState.Arming:
+                case MonitorState.UnknownNetwork:
+                case MonitorState.LocalNetworkOff:
                     return StatusLevel.Attention;
                 case MonitorState.None:
                 case MonitorState.Disabled:
@@ -127,6 +129,7 @@ namespace TSN.PowerGuard
                     return translator.Format(key, FormatTimeOfDay(status.ShutdownAt.Value));
                 case MonitorState.Switching:
                 case MonitorState.Switched:
+                case MonitorState.UnknownNetwork:
                     return translator.Format(key, status.StateArgument);
                 default:
                     return translator[key];
@@ -163,7 +166,7 @@ namespace TSN.PowerGuard
                 return DescribeState(session);
             if (status.InternetWatcherEnabled && status.OnBackupNetwork && status.InternetState == InternetState.BackupOnline)
                 return translator.Format(_summaryBackupKey, status.ActiveNetworkName);
-            if (status.InternetWatcherEnabled && status.InternetState != InternetState.Online)
+            if (status.InternetWatcherEnabled && status.InternetState != InternetState.Online && status.InternetState != InternetState.Checking)
                 return translator.Format(_summaryPowerOnlyKey, DescribeInternetState(session));
             return translator[_summaryAllOkKey];
         }

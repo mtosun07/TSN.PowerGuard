@@ -23,8 +23,7 @@ namespace TSN.PowerGuard.Views
             _session = session;
             _timer = new DispatcherTimer { Interval = _refreshInterval };
             _timer.Tick += OnTick;
-            Loaded += OnLoaded;
-            Unloaded += (sender, e) => _timer.Stop();
+            IsVisibleChanged += OnVisibleChanged;
         }
 
 
@@ -61,10 +60,25 @@ namespace TSN.PowerGuard.Views
             if (_autoRefresh.IsChecked == true)
                 Load(false);
         }
-        private void OnLoaded(object sender, RoutedEventArgs e)
+        private void MeasureColumns()
         {
+            foreach (var column in _grid.Columns)
+            {
+                var width = column.Width;
+                column.Width = new DataGridLength(0D);
+                column.Width = width;
+            }
+        }
+        private void OnVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (!IsVisible)
+            {
+                _timer.Stop();
+                return;
+            }
             Load(true);
             _timer.Start();
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(MeasureColumns));
         }
         private void OnRefreshClick(object sender, RoutedEventArgs e) => Load(true);
         private void OnOpenFolderClick(object sender, RoutedEventArgs e)
@@ -97,6 +111,8 @@ namespace TSN.PowerGuard.Views
                 case EventIds.InternetConnectionLost:
                 case EventIds.InternetAllFailedBackoff:
                 case EventIds.WifiLocationDenied:
+                case EventIds.OtherDeviceAtAddress:
+                case EventIds.UnknownNetwork:
                 case EventIds.SingleUplink:
                 case EventIds.Paused:
                 case EventIds.InternetPaused:

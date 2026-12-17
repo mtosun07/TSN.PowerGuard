@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -29,6 +30,17 @@ namespace TSN.PowerGuard.Net
         private const int _ethernetIfType = 6;
         private const int _wifiIfType = 71;
         private const int _ipv4Bytes = 4;
+        private const int _macBytes = 6;
+        private const int _arpRowSize = 24;
+        private const int _arpCountSize = 4;
+        private const int _arpRowPhysLenOffset = 4;
+        private const int _arpRowMacOffset = 8;
+        private const int _arpRowAddrOffset = 16;
+        private const int _arpRowTypeOffset = 20;
+        private const int _arpTypeInvalid = 2;
+        private const int _errorInsufficientBuffer = 122;
+        private const int _widestSweepPrefix = 24;
+        private const int _narrowestSweepPrefix = 30;
         private const ushort _afInet = 2;
         private const uint _preferredBackupMetric = 5;
         private const int _zoneIndexCount = 16;
@@ -61,6 +73,36 @@ namespace TSN.PowerGuard.Net
                 return false;
             }
         }
+        private static string FormatMac(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length < _macBytes)
+                return null;
+            var allZero = true;
+            var allFf = true;
+            for (var i = 0; i < _macBytes; i++)
+            {
+                if (bytes[i] != 0)
+                    allZero = false;
+                if (bytes[i] != 0xFF)
+                    allFf = false;
+            }
+            if (allZero || allFf || (bytes[0] & 0x01) != 0)
+                return null;
+            return string.Join(":", Enumerable.Range(0, _macBytes).Select(x => bytes[x].ToString("X2", CultureInfo.InvariantCulture)));
+        }
+        private static bool IsUsableNeighborIp(IPAddress address)
+        {
+            if (address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.Broadcast))
+                return false;
+            var first = address.GetAddressBytes()[0];
+            return first < 224;
+        }
+        private static uint ToHostUInt32(IPAddress address)
+        {
+            var bytes = address.GetAddressBytes();
+            return ((uint)bytes[0] << 24) | ((uint)bytes[1] << 16) | ((uint)bytes[2] << 8) | bytes[3];
+        }
+        private static IPAddress FromHostUInt32(uint value) => new IPAddress(new[] { (byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value });
         private static string ReadConnectionName(string adapterId, string fallback)
         {
             try
@@ -273,7 +315,108 @@ namespace TSN.PowerGuard.Net
             row.SitePrefixLength = 0;
             return NativeMethods.SetIpInterfaceEntry(ref row) == 0;
         }
+        /// <inheritdoc/>
+        public string GetGatewayAddress(string adapterId)
+        {
+            try
+            {
+                return GetInterfaces().FirstOrDefault(x => string.Equals(x.Id, adapterId, StringComparison.OrdinalIgnoreCase))?.GetIPProperties().GatewayAddresses.Select(x => x.Address).FirstOrDefault(x => x.AddressFamily == AddressFamily.InterNetwork && !x.Equals(IPAddress.Any))?.ToString();
+            }
+            catch (NetworkInformationException)
+            {
+                return null;
+            }
+        }
+        /// <inheritdoc/>
+        public IReadOnlyList<ArpNeighborInfo> GetLanNeighbors()
+        {
+            var result = new List<ArpNeighborInfo>();
+            var size = 0;
+            var first = NativeMethods.GetIpNetTable(IntPtr.Zero, ref size, false);
+            if (first != _errorInsufficientBuffer || size < _arpCountSize)
+                return result;
+            var adapterByIndex = new Dictionary<uint, string>();
+            var physicalIds = new HashSet<string>(GetPhysicalAdapters().Select(x => x.AdapterId), StringComparer.OrdinalIgnoreCase);
+            foreach (var nic in GetInterfaces())
+            {
+                if (!physicalIds.Contains(nic.Id))
+                    continue;
+                try
+                {
+                    var ipv4 = nic.GetIPProperties().GetIPv4Properties();
+                    if (ipv4 != null && !adapterByIndex.ContainsKey((uint)ipv4.Index))
+                        adapterByIndex[(uint)ipv4.Index] = nic.Id;
+                }
+                catch (NetworkInformationException)
+                {
+                }
+            }
+            var buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                if (NativeMethods.GetIpNetTable(buffer, ref size, false) != 0)
+                    return result;
+                var count = Math.Max(0, Marshal.ReadInt32(buffer, 0));
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var macBuffer = new byte[_macBytes];
+                for (var i = 0; i < count; i++)
+                {
+                    var offset = _arpCountSize + i * _arpRowSize;
+                    if (offset + _arpRowSize > size)
+                        break;
+                    var type = Marshal.ReadInt32(buffer, offset + _arpRowTypeOffset);
+                    var physLen = Marshal.ReadInt32(buffer, offset + _arpRowPhysLenOffset);
+                    if (type == _arpTypeInvalid || physLen != _macBytes)
+                        continue;
+                    var ifIndex = (uint)Marshal.ReadInt32(buffer, offset);
+                    if (!adapterByIndex.TryGetValue(ifIndex, out var adapterId))
+                        continue;
+                    Marshal.Copy(IntPtr.Add(buffer, offset + _arpRowMacOffset), macBuffer, 0, _macBytes);
+                    var mac = FormatMac(macBuffer);
+                    if (mac == null)
+                        continue;
+                    var rawAddr = (uint)Marshal.ReadInt32(buffer, offset + _arpRowAddrOffset);
+                    var ip = new IPAddress((long)rawAddr);
+                    if (!IsUsableNeighborIp(ip))
+                        continue;
+                    var ipText = ip.ToString();
+                    if (seen.Add(adapterId + ipText))
+                        result.Add(new ArpNeighborInfo(ipText, mac, adapterId));
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+            return result;
+        }
 
+        /// <summary>Lists the other host addresses of the local IPv4 network of an adapter. At most the 254 addresses around the address of this computer are listed.</summary>
+        /// <param name="adapterId">The adapter identifier.</param>
+        /// <returns>The addresses, or an empty list when the adapter is not connected.</returns>
+        public static IReadOnlyList<IPAddress> GetSubnetHosts(string adapterId)
+        {
+            var hosts = new List<IPAddress>();
+            var adapter = GetInterfaces().FirstOrDefault(x => string.Equals(x.Id, adapterId, StringComparison.OrdinalIgnoreCase));
+            if (adapter == null || adapter.OperationalStatus != OperationalStatus.Up)
+                return hosts;
+            try
+            {
+                foreach (var own in adapter.GetIPProperties().UnicastAddresses.Where(x => x.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(x.Address)))
+                {
+                    var prefix = Math.Min(Math.Max(own.PrefixLength, _widestSweepPrefix), _narrowestSweepPrefix);
+                    var ownValue = ToHostUInt32(own.Address);
+                    var mask = uint.MaxValue << (32 - prefix);
+                    for (var value = (ownValue & mask) + 1; value < (ownValue | ~mask); value++)
+                        if (value != ownValue)
+                            hosts.Add(FromHostUInt32(value));
+                }
+            }
+            catch (NetworkInformationException)
+            {
+            }
+            return hosts;
+        }
         /// <summary>Finds the IPv4 address of the default gateway, which is the usual first device to watch.</summary>
         /// <returns>The address of the gateway of the first connected adapter that has one; <see langword="null"/> if there is none.</returns>
         public static string GetDefaultGateway()

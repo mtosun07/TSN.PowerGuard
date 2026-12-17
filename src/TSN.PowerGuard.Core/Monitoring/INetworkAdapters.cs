@@ -28,7 +28,7 @@ namespace TSN.PowerGuard.Monitoring
         /// <param name="enabled"><see langword="true"/> to enable; <see langword="false"/> to disable.</param>
         /// <returns><see langword="true"/> if the operation succeeded; otherwise <see langword="false"/>.</returns>
         bool SetAdapterEnabled(string adapterId, bool enabled);
-        /// <summary>Temporarily gives a physical Ethernet adapter the highest IPv4 route priority without altering automatic settings permanently.</summary>
+        /// <summary>Temporarily gives a physical adapter the highest IPv4 route priority without altering automatic settings permanently.</summary>
         /// <param name="adapterId">The adapter identifier.</param>
         /// <param name="previousState">When the method returns <see langword="true"/>, the previous metric state to restore later.</param>
         /// <returns><see langword="true"/> if the metric was read and lowered; otherwise <see langword="false"/>.</returns>
@@ -37,5 +37,12 @@ namespace TSN.PowerGuard.Monitoring
         /// <param name="state">The state captured before the temporary override.</param>
         /// <returns><see langword="true"/> if restored; otherwise <see langword="false"/>.</returns>
         bool TryRestoreMetric(MetricOverrideRecord state);
+        /// <summary>Returns the IPv4 hosts that Windows currently has a hardware address for.</summary>
+        /// <returns>The hosts seen on physical adapters. Hosts contacted a while ago can still be listed.</returns>
+        IReadOnlyList<ArpNeighborInfo> GetLanNeighbors();
+        /// <summary>Returns the IPv4 gateway of an adapter.</summary>
+        /// <param name="adapterId">The adapter identifier.</param>
+        /// <returns>The address of the gateway, or <see langword="null"/> when the adapter has none.</returns>
+        string GetGatewayAddress(string adapterId);
     }
 }

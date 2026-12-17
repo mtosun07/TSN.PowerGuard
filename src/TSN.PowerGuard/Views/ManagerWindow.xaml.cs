@@ -1,12 +1,15 @@
 ﻿using System;
+using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
 using TSN.PowerGuard.Monitoring;
 
 namespace TSN.PowerGuard.Views
 {
     /// <summary>
-    /// The management window: Home, My Devices, My Networks, History and Settings, sized safely for 125% and 150%
-    /// DPI scaling and opening the setup wizard on first launch.
+    /// The management window: Home, My Devices, My Networks, History, Settings and About, sized safely for 125% and 150%
+    /// DPI scaling and opening the setup wizard on first launch. Asks before unsaved changes of a tab are left behind.
     /// </summary>
     internal sealed partial class ManagerWindow : Window, IDisposable
     {
@@ -14,15 +17,20 @@ namespace TSN.PowerGuard.Views
         {
             InitializeComponent();
             _session = session;
-            _home = new HomeView(session, alerts, () => _tabs.SelectedItem = _devicesTab, () => _tabs.SelectedItem = _networksTab, OpenWizard);
+            _home = new HomeView(session, alerts, OpenDevice, () => _tabs.SelectedItem = _networksTab, OpenWizard);
             _devices = new DevicesView(session);
             _networks = new NetworksView(session);
             _settings = new SettingsView(session, OpenWizard);
+            _about = new AboutView(session);
             _homeTab.Content = _home;
             _devicesTab.Content = _devices;
             _networksTab.Content = _networks;
             _logTab.Content = new LogView(session);
             _settingsTab.Content = _settings;
+            _aboutTab.Content = _about;
+            _currentTab = _homeTab;
+            _tabs.SelectionChanged += OnTabChanged;
+            _session.SaveCompleted += OnSaveCompleted;
             SourceInitialized += OnSourceInitialized;
             ContentRendered += OnContentRendered;
         }
@@ -34,10 +42,91 @@ namespace TSN.PowerGuard.Views
         private readonly DevicesView _devices;
         private readonly NetworksView _networks;
         private readonly SettingsView _settings;
+        private readonly AboutView _about;
+        private TabItem _currentTab;
+        private TabItem _savingTab;
+        private bool _closesAfterSave;
+        private bool _skipsQuestions;
+        private bool _isLeaving;
         private bool _wizardChecked;
 
+        /// <summary>Gets a value indicating whether the application is to end when this window is closed.</summary>
+        public bool EndsApplication { get; private set; }
 
 
+
+        private void OpenDevice(string deviceId)
+        {
+            _tabs.SelectedItem = _devicesTab;
+            _devices.Select(deviceId);
+        }
+        private void ShowTab(TabItem tab)
+        {
+            _currentTab = tab;
+            _tabs.SelectedItem = tab;
+        }
+        private bool TryLeaveCurrentTab(bool isClosing)
+        {
+            if (!(_currentTab.Content is IEditorView view) || !view.HasUnsavedChanges)
+                return true;
+            switch (UnsavedChangesWindow.Ask(this, _session.Translator, (string)_currentTab.Header))
+            {
+                case UnsavedChoice.Save:
+                    _savingTab = _currentTab;
+                    _closesAfterSave = isClosing;
+                    if (view.Save())
+                        return !isClosing;
+                    _savingTab = null;
+                    return false;
+                case UnsavedChoice.Discard:
+                    view.Discard();
+                    return true;
+                default:
+                    return false;
+            }
+        }
+        private void LeaveFor(TabItem target)
+        {
+            try
+            {
+                if (TryLeaveCurrentTab(false))
+                    ShowTab(target);
+            }
+            finally
+            {
+                _isLeaving = false;
+            }
+        }
+        private void OnTabChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!ReferenceEquals(e.OriginalSource, _tabs) || ReferenceEquals(_tabs.SelectedItem, _currentTab))
+                return;
+            var target = (TabItem)_tabs.SelectedItem;
+            if (!(_currentTab.Content is IEditorView view) || !view.HasUnsavedChanges)
+            {
+                _currentTab = target;
+                return;
+            }
+            _tabs.SelectedItem = _currentTab;
+            if (_isLeaving)
+                return;
+            _isLeaving = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => LeaveFor(target)));
+        }
+        private void OnSaveCompleted(object sender, SaveResultEventArgs e)
+        {
+            if (_savingTab == null)
+                return;
+            var tab = _savingTab;
+            _savingTab = null;
+            if (!e.IsSaved)
+            {
+                EndsApplication = false;
+                ShowTab(tab);
+            }
+            else if (_closesAfterSave)
+                Dispatcher.BeginInvoke(new Action(Close));
+        }
         private void OnSourceInitialized(object sender, EventArgs e)
         {
             var area = SystemParameters.WorkArea;
@@ -59,22 +148,42 @@ namespace TSN.PowerGuard.Views
         }
         private void OpenWizard()
         {
+            if (!TryLeaveCurrentTab(false))
+                return;
             var wizard = new SetupWizardWindow(_session) { Owner = this };
             wizard.ShowDialog();
         }
 
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            base.OnClosing(e);
+            if (!e.Cancel && !_skipsQuestions && !TryLeaveCurrentTab(true))
+                e.Cancel = true;
+        }
         protected override void OnClosed(EventArgs e)
         {
             Dispose();
             base.OnClosed(e);
         }
 
+        /// <summary>Closes this window, after the question about unsaved changes, and ends the application with it.</summary>
+        public void EndApplication()
+        {
+            EndsApplication = true;
+            Close();
+            if (IsVisible && (_savingTab == null || !_closesAfterSave))
+                EndsApplication = false;
+        }
+        /// <summary>Closes without asking about unsaved changes from now on, so that Windows can shut down.</summary>
+        public void SkipQuestions() => _skipsQuestions = true;
         public void Dispose()
         {
+            _session.SaveCompleted -= OnSaveCompleted;
             _home.Detach();
             _devices.Detach();
             _networks.Detach();
             _settings.Dispose();
+            _about.Dispose();
         }
     }
 }

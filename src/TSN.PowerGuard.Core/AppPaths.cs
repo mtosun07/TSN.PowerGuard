@@ -28,6 +28,8 @@ namespace TSN.PowerGuard
         public static string LegacyConfigBackupFile => Path.Combine(DataDirectory, "config.v1.bak.json");
         /// <summary>Gets the path of the file in which the watcher keeps the state that must survive its own restart.</summary>
         public static string StateFile => Path.Combine(DataDirectory, "state.json");
+        /// <summary>Gets the path of the file in which the watcher keeps the network identity it learned for the devices.</summary>
+        public static string LearnedDevicesFile => Path.Combine(DataDirectory, "devices.json");
         /// <summary>Gets the path of the event log.</summary>
         public static string LogFile => Path.Combine(DataDirectory, "log.txt");
         /// <summary>Gets the path under which the event log is kept after it exceeded its size limit.</summary>

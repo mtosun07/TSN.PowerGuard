@@ -4,6 +4,8 @@ Safe automatic shutdown for Windows computers on a basic UPS that has no data co
 
 Many low-cost UPS units keep a computer running during a power cut but cannot tell Windows that mains power is gone, so the computer keeps running until the battery is empty and then loses power abruptly. TSN PowerGuard detects the outage indirectly over the local network and shuts the computer down cleanly while the battery still has charge.
 
+**Terms of use and privacy:** see [TERMS.md](TERMS.md) ([Türkçe](TERMS.tr.md)). The program collects no personal data and sends none anywhere; see [Privacy](#privacy).
+
 ## How it works
 
 The network devices that the computer connects through (such as the modem/router, a repeater or access point, or a wired camera) are plugged into mains power, **not** into the UPS. When the power goes out, these devices switch off while the computer keeps running on the UPS.
@@ -52,7 +54,8 @@ With the default **Balanced** settings (`90 s` wait / `60 s` countdown):
 | Dependent devices (for example a camera powered or routed through the modem) | Set **Connected through** to the parent device | When the computer is on another network and the modem confirms power only over Wi-Fi, dependent devices appear as "currently unknown" rather than false failures |
 | Two internet connections (Wi-Fi + Wi-Fi, Wi-Fi + Ethernet, or two Ethernet) | Add both in priority order under **My Networks** | Optionally switches to the backup with working internet and shows **On backup network** without interrupting power monitoring |
 
-A backup device or internet link is only useful during a power cut if it keeps working while the primary is off: it must be powered separately (not from a modem's USB port) and not plugged into the UPS.
+**Modem or repeater on the UPS:** a watched device must turn off when the power goes out. If the modem or repeater is plugged into the UPS, it keeps working during an outage and the outage is never detected; do not add such a device. A battery-powered device (such as a phone sharing its connection) can also hide an outage, even if the modem is not on the list. The setup wizard, **My Devices** and **Add device** show the same warning.
+ backup device or internet link is only useful during a power cut if it keeps working while the primary is off: it must be powered separately (not from a modem's USB port) and not plugged into the UPS.
 
 **Which IP address to enter for a device:**
 
@@ -66,10 +69,10 @@ A backup device or internet link is only useful during a power cut if it keeps w
 - Multi-signal power detection per device (`Ping`, fresh Wi-Fi broadcast with BSSID support, and user-confirmed direct cable) plus optional temporary waking of closed adapters with crash recovery.
 - An application in the notification area of every signed-in user shows the state with distinct icon shapes and hosts the manager window and the warnings. When the computer is on a backup internet network, both the window and tray icon show **On backup network**.
 - Guided 3-step first-run setup wizard with live **Try now** checks.
-- Manager window with five tabs (**Home**, **My Devices**, **My Networks**, **History**, and **Settings** with collapsible **Advanced**) and a manually triggered GitHub Releases update checker with SHA-256 verification.
+- Manager window with six tabs (**Home**, **My Devices**, **My Networks**, **History**, **Settings** with collapsible **Advanced**, and **About** with versions, license, terms, privacy and a manually triggered GitHub Releases update checker with SHA-256 verification).
 - Event log with a fixed ID for every event type (`PG1001`–`PG2201`), test mode, lossless 1.0 settings migration (`config.v1.bak.json`), and instant configuration reloads.
 - Multilingual user interface (English and Turkish included). The language follows the system language when a language file exists for it, otherwise English.
-- Written in C# for .NET Framework 4.8 (WPF) with Windows Native Wifi, IP Helper, SetupAPI, and Radio Management APIs: no third-party runtime libraries. Network traffic is limited to local network ICMP pings, configured external IP address probes while the internet watcher is enabled, and optional HTTPS requests to GitHub Releases only when the user manually clicks **Check for updates**.
+- Written in C# for .NET Framework 4.8 (WPF) with Windows Native Wifi, IP Helper, SetupAPI, and Radio Management APIs: no third-party runtime libraries. Network traffic is limited to the local network (pings, Wi-Fi scans and device name lookups), configured external IP address probes while the internet watcher is enabled, and optional HTTPS requests to GitHub Releases only when the user manually clicks **Check for updates**; see [Privacy](#privacy).
 
 ## Requirements
 
@@ -158,6 +161,8 @@ Every mains-powered device belongs under **My Devices**. Any positive signal con
 | Watched devices | `Devices` | Default gateway | Devices watched for mains power (`Ping`, `Wifi` + `Bssid`, `DirectCable`, `ConnectedToDeviceId`) |
 | Monitored networks | `Networks` | None | Priority-ordered Wi-Fi profiles and wired Ethernet adapters for the internet watcher |
 | External check addresses | `InternetProbeAddresses` | `1.1.1.1`, `8.8.8.8`, `9.9.9.9` | External IP addresses pinged by the internet watcher |
+| Home Wi-Fi networks | `HomeWifiNames` | None | Wi-Fi networks confirmed as reaching the home network although no watched device broadcasts them |
+| Other Wi-Fi networks | `OtherWifiNames` | None | Wi-Fi networks declared as not belonging to the home network (for example a phone sharing its connection) |
 
 Settings are stored in `%ProgramData%\TSN.PowerGuard\config.json` (version 2 schema). When a 1.0 file is loaded, it is backed up to `config.v1.bak.json` and migrated automatically. Settings are applied within one check interval without restarting the service.
 
@@ -218,6 +223,9 @@ The description is written in the language selected at that moment, so the file 
 | PG2005 | Temporarily opened connection(s) kept open during outage suspicion |
 | PG2006 | Connection(s) left open from a previous run restored on startup |
 | PG2007 | No watched device is responding |
+| PG2008 | A device was found at a new address; the address is updated |
+| PG2009 | Another device answers at the address of a watched device; the answer is not counted |
+| PG2010 | Connected to a network not known to be the home network; protection waits for a watched device |
 | PG2101 | Internet access lost |
 | PG2102 | Internet access restored |
 | PG2103 | Trying next network in priority list |
@@ -236,8 +244,10 @@ The description is written in the language selected at that moment, so the file 
 | `%ProgramFiles%\TSN PowerGuard\TSN.PowerGuard.exe` | The application (notification area icon, manager window, warnings) |
 | `%ProgramFiles%\TSN PowerGuard\TSN.PowerGuard.Core.dll` | Shared library |
 | `%ProgramFiles%\TSN PowerGuard\lang\` | Language files |
+| `%ProgramFiles%\TSN PowerGuard\LICENSE.txt`, `TERMS.txt`, `TERMS.tr.txt` | License and terms of use |
 | `%ProgramData%\TSN.PowerGuard\config.json` | Settings (version 2 schema; `config.v1.bak.json` backup if migrated) |
 | `%ProgramData%\TSN.PowerGuard\log.txt`, `log.old.txt` | Event log (local time, `yyyy-MM-dd HH:mm:ss`) |
+| `%ProgramData%\TSN.PowerGuard\devices.json` | Learned device identities (hardware address and current IP address), written only by the service |
 | `%ProgramData%\TSN.PowerGuard\state.json` | Active pauses, temporary woken adapter state, and wired metric override state |
 
 The data folder can be read by every user and written only by the system and by administrators. The application talks to the service over a local named pipe that cannot be reached from the network. Every signed-in user can pause the checks, answer a warning and change the settings through the application.
@@ -289,6 +299,14 @@ For development, the service can be run in a console window with `TSN.PowerGuard
 - **Windows 11 location permissions:** newer Windows 11 builds may require location access for Wi-Fi BSS queries depending on system policy; if denied, PowerGuard logs `PG2002` and relies on network replies and direct cable signals instead.
 - **Startup delay trade-off:** a shorter startup delay increases the risk that a computer which starts before the modem shuts itself down again. A longer delay increases the risk that protection is not yet active when a second outage follows soon after startup.
 
+## Privacy
+ PowerGuard does not collect personal data and does not send personal data or usage information to the developer or anyone else. There is no account, telemetry or advertising, and the developer runs no server for it. Settings and logs are kept only on this computer (`%ProgramData%\TSN.PowerGuard`). The program makes these connections:
+
+- **Local network:** pings and Wi-Fi scans of the selected devices. To find a device's name, queries are sent to the devices themselves (mDNS, UPnP) and a name query is sent to the modem. Whether the modem passes that query on to its own DNS server is outside the program's control.
+- **Internet check:** when on, pings to `1.1.1.1`, `8.8.8.8` and `9.9.9.9` (changeable in Settings). They carry no user data; the receiving servers see only the public IP address of the connection.
+- **Updates:** only when **Check for updates** is clicked, a request is sent to GitHub; it includes the program name and version. GitHub's own privacy terms apply to that request.
+
 ## License
 
 [MIT](LICENSE). Copyright (c) 2026 Mustafa Tosun.
+ [terms of use](TERMS.md) ([Türkçe](TERMS.tr.md)) explain how the program is offered and list known risks. They do not limit any right that the license grants; if they conflict, the [LICENSE](LICENSE) file prevails.

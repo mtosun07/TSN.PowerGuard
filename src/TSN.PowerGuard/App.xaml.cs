@@ -38,12 +38,25 @@ namespace TSN.PowerGuard
             if (_manager == null)
             {
                 _manager = new ManagerWindow(_session, _alerts);
-                _manager.Closed += (sender, e) => _manager = null;
+                _manager.Closed += OnManagerClosed;
                 _manager.Show();
             }
             if (_manager.WindowState == WindowState.Minimized)
                 _manager.WindowState = WindowState.Normal;
             _manager.Activate();
+        }
+        private void OnManagerClosed(object sender, EventArgs e)
+        {
+            _manager = null;
+            if (((ManagerWindow)sender).EndsApplication)
+                Shutdown();
+        }
+        private void EndApplication()
+        {
+            if (_manager == null)
+                Shutdown();
+            else
+                _manager.EndApplication();
         }
 
         private static string SanitizePipeName(string pipeName) => new string(pipeName.Select(x => char.IsLetterOrDigit(x) || x == '.' || x == '_' || x == '-' ? x : '_').ToArray());
@@ -68,11 +81,16 @@ namespace TSN.PowerGuard
             System.Windows.Forms.Application.EnableVisualStyles();
             _session = new AppSession(Dispatcher);
             _alerts = new AlertCoordinator(_session);
-            _tray = new TrayIcon(_session, ShowManager, Shutdown);
+            _tray = new TrayIcon(_session, ShowManager, EndApplication);
             _showWait = ThreadPool.RegisterWaitForSingleObject(_show, (state, timedOut) => Dispatcher.BeginInvoke(new Action(ShowManager)), null, Timeout.Infinite, false);
             _session.Start();
             if (!trayOnly)
                 ShowManager();
+        }
+        protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+        {
+            _manager?.SkipQuestions();
+            base.OnSessionEnding(e);
         }
         protected override void OnExit(ExitEventArgs e)
         {

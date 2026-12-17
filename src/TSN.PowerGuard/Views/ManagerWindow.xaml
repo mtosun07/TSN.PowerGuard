@@ -17,5 +17,6 @@
         <TabItem x:Name="_networksTab" Header="{l:Text tab.networks}" />
         <TabItem x:Name="_logTab" Header="{l:Text tab.log}" />
         <TabItem x:Name="_settingsTab" Header="{l:Text tab.settings}" />
+        <TabItem x:Name="_aboutTab" Header="{l:Text tab.about}" />
     </TabControl>
 </Window>

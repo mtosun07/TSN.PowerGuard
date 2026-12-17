@@ -68,6 +68,9 @@ namespace TSN.PowerGuard.Net
         [DllImport(_ipHelper, ExactSpelling = true)]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         internal static extern int SetIpInterfaceEntry(ref MibIpInterfaceRow row);
+        [DllImport(_ipHelper, ExactSpelling = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        internal static extern int GetIpNetTable(IntPtr ipNetTable, ref int size, bool order);
         [DllImport(_kernel, ExactSpelling = true)]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         internal static extern ulong GetTickCount64();

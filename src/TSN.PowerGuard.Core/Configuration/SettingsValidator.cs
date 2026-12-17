@@ -117,9 +117,9 @@ namespace TSN.PowerGuard.Configuration
                 }
                 if (device.CheckWifi)
                 {
-                    if (string.IsNullOrWhiteSpace(device.WifiSsid))
+                    if (device.WifiNetworks.Count == 0)
                         errors.Add(new LocalizedText("validation.deviceWifiSsid", i + 1, device.Name));
-                    if (!string.IsNullOrWhiteSpace(device.WifiBssid) && !IsValidBssid(device.WifiBssid))
+                    if (device.WifiNetworks.Any(x => x.Bssid.Length > 0 && !IsValidBssid(x.Bssid)))
                         errors.Add(new LocalizedText("validation.deviceWifiBssid", i + 1, device.Name));
                 }
                 if (device.CheckDirectCable && string.IsNullOrWhiteSpace(device.DirectCableAdapterId))

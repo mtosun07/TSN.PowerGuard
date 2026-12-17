@@ -52,6 +52,24 @@ namespace TSN.PowerGuard.Tests.Monitoring
             }
         }
         [TestMethod]
+        public void LoadLearnedDevices_SavedOrDamagedFile_ReturnsTheDevicesOrNothing()
+        {
+            using (var folder = new TemporaryFolder())
+            {
+                var path = folder.Combine("devices.json");
+                var store = new FileLearnedDeviceStore(path);
+                Assert.AreEqual(0, store.LoadLearnedDevices().Count);
+                for (var i = 0; i < 2; i++)
+                    store.SaveLearnedDevices(new[] { new LearnedDevice("d1", "192.168.0.50", "192.168.0.77", new[] { new LearnedHardwareAddress("{NIC-1}", "Ev", "AA:BB:CC:DD:EE:FF") }) });
+                var device = new FileLearnedDeviceStore(path).LoadLearnedDevices()[0];
+                Assert.AreEqual("192.168.0.50", device.RecordedAddress);
+                Assert.AreEqual("192.168.0.77", device.CurrentAddress);
+                Assert.AreEqual("AA:BB:CC:DD:EE:FF", device.HardwareAddresses[0].Address);
+                File.WriteAllText(path, "{\"Devices\":[{\"Id\":");
+                Assert.AreEqual(0, store.LoadLearnedDevices().Count);
+            }
+        }
+        [TestMethod]
         public void LoadMetricOverride_PreservesPausesAndDeletesFileWhenAllCleared()
         {
             using (var folder = new TemporaryFolder())

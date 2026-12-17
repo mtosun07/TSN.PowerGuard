@@ -14,6 +14,7 @@
 #define ServiceExe "TSN.PowerGuard.Service.exe"
 #define ServiceName "TSN.PowerGuard"
 #define DataFolder "TSN.PowerGuard"
+#define AppUrl "https://github.com/mtosun07/TSN.PowerGuard"
 
 #ifndef Configuration
   #define Configuration "Release"
@@ -34,6 +35,9 @@ AppId={{FFF1F977-DEF0-461C-8B98-13A99B4D82D4}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
+AppPublisherURL={#AppUrl}
+AppSupportURL={#AppUrl}/issues
+AppUpdatesURL={#AppUrl}/releases
 AppCopyright=Copyright (c) 2026 {#AppPublisher}
 VersionInfoVersion={#AppVersion}
 VersionInfoCompany={#AppPublisher}
@@ -56,8 +60,8 @@ OutputDir=Output
 OutputBaseFilename=TSN.PowerGuard-{#AppVersion}-Setup
 
 [Languages]
-Name: "en"; MessagesFile: "compiler:Default.isl"
-Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"; LicenseFile: "..\TERMS.md"
+Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"; LicenseFile: "..\TERMS.tr.md"
 
 [CustomMessages]
 en.NetFrameworkMissing={#AppName} requires .NET Framework 4.8, which is not installed on this computer.%n%nOpen the download page now?
@@ -66,6 +70,8 @@ en.ServiceDescription=Watches mains-powered devices for power outages (shutting 
 tr.ServiceDescription=Elektrik kesintisi için tanımlı cihazları izleyerek UPS aküsü bitmeden bilgisayarı güvenli kapatır ve isteğe bağlı olarak internet erişimini ağ listesinde izler.
 en.ServiceFailed=The {#AppName} service could not be registered or started (code %1). The computer is not protected until the service runs.
 tr.ServiceFailed={#AppName} hizmeti kaydedilemedi veya başlatılamadı (kod %1). Hizmet çalışana kadar bilgisayar korunmaz.
+en.ServiceStillRunning=The {#AppName} service could not be stopped, so its files cannot be replaced.%n%nRestart the computer and run this setup again. The installed version has not been changed.
+tr.ServiceStillRunning={#AppName} hizmeti durdurulamadı; bu yüzden dosyaları değiştirilemiyor.%n%nBilgisayar yeniden başlatılıp bu kurulum tekrar çalıştırılmalıdır. Kurulu sürümde değişiklik yapılmadı.
 en.RemoveData=Remove the settings and the event log as well?%n%nChoose No to keep them for a later installation.
 tr.RemoveData=Ayarlar ve olay günlüğü de silinsin mi?%n%nSonraki bir kurulumda kullanılmak üzere saklanmaları için Hayır seçilir.
 
@@ -83,6 +89,8 @@ Source: "{#ServiceBin}\{#ServiceExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ServiceBin}\{#ServiceExe}.config"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppBin}\lang\*.json"; DestDir: "{app}\lang"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\TERMS.md"; DestDir: "{app}"; DestName: "TERMS.txt"; Flags: ignoreversion
+Source: "..\TERMS.tr.md"; DestDir: "{app}"; DestName: "TERMS.tr.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -99,6 +107,8 @@ const
   NetFramework48Release = 528040;
   NetFrameworkPage = 'https://dotnet.microsoft.com/download/dotnet-framework/net48';
   ServiceAlreadyRunning = 1056;
+  ServiceStopChecks = 60;
+  ServiceStopDelay = 500;
 
 function HasCmdParam(const Name: String): Boolean;
 var
@@ -132,6 +142,34 @@ procedure StopService;
 begin
   if ServiceExists then
     RunHidden(ExpandConstant('{sys}\net.exe'), 'stop {#ServiceName}');
+end;
+
+function IsInUse(const FileName: String): Boolean;
+var
+  Stream: TFileStream;
+begin
+  Result := False;
+  if not FileExists(FileName) then
+    Exit;
+  try
+    Stream := TFileStream.Create(FileName, fmOpenReadWrite or fmShareExclusive);
+    Stream.Free;
+  except
+    Result := True;
+  end;
+end;
+
+function WaitForServiceExit: Boolean;
+var
+  I: Integer;
+begin
+  I := 0;
+  while IsInUse(ExpandConstant('{app}\{#ServiceExe}')) and (I < ServiceStopChecks) do
+  begin
+    Sleep(ServiceStopDelay);
+    I := I + 1;
+  end;
+  Result := I < ServiceStopChecks;
 end;
 
 procedure CloseApplication;
@@ -184,8 +222,16 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   StopService;
-  CloseApplication;
-  Result := '';
+  if WaitForServiceExit then
+  begin
+    CloseApplication;
+    Result := '';
+  end
+  else
+  begin
+    RunHidden(ExpandConstant('{sys}\sc.exe'), 'start {#ServiceName}');
+    Result := CustomMessage('ServiceStillRunning');
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -211,6 +257,7 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     StopService;
+    WaitForServiceExit;
     RunHidden(ExpandConstant('{sys}\sc.exe'), 'delete {#ServiceName}');
     CloseApplication;
   end

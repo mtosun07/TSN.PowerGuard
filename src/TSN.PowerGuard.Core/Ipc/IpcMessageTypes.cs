@@ -23,6 +23,8 @@
         public const string Answer = "answer";
         /// <summary>Application to service: a user closed the small warning window.</summary>
         public const string SmallWindowClosed = "smallWindowClosed";
+        /// <summary>Application to service: whatever answers at the address of a device is that device.</summary>
+        public const string TrustDevice = "trustDevice";
         /// <summary>Application to service: validate and save the settings.</summary>
         public const string SaveSettings = "saveSettings";
         /// <summary>Service to application: the status of the watcher.</summary>

@@ -31,17 +31,21 @@
                         <RadioButton x:Name="_customPresetRadio" Content="{l:Text settings.presetCustom}" Margin="0,2,0,10" Checked="OnPresetRadioChecked" />
 
                         <WrapPanel VerticalAlignment="Center" Margin="20,0,0,4">
-                            <TextBlock Text="{l:Text settings.outageLabel}" VerticalAlignment="Center" Margin="0,4,8,4" />
-                            <TextBox x:Name="_outageSecondsBox" Width="76" MaxLength="5" Margin="0,4,20,4" TextChanged="OnTimingNumberChanged" />
-                            <TextBlock Text="{l:Text settings.warningLabel}" VerticalAlignment="Center" Margin="0,4,8,4" />
-                            <TextBox x:Name="_warningSecondsBox" Width="76" MaxLength="5" Margin="0,4,0,4" TextChanged="OnTimingNumberChanged" />
+                            <StackPanel Orientation="Horizontal" Margin="0,4,20,4">
+                                <TextBlock Text="{l:Text settings.outageLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBox x:Name="_outageSecondsBox" Width="76" MaxLength="5" TextChanged="OnTimingNumberChanged" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,4,0,4">
+                                <TextBlock Text="{l:Text settings.warningLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBox x:Name="_warningSecondsBox" Width="76" MaxLength="5" TextChanged="OnTimingNumberChanged" />
+                            </StackPanel>
                         </WrapPanel>
 
                         <Border x:Name="_fullCheckBanner" Background="{StaticResource HeaderBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="10,8" Margin="0,10,0,0" Visibility="Collapsed">
-                            <DockPanel>
-                                <Button x:Name="_fixFullCheckButton" DockPanel.Dock="Right" Click="OnFixFullCheckClick" Margin="12,0,0,0" VerticalAlignment="Center" />
-                                <TextBlock x:Name="_fullCheckText" Foreground="{StaticResource AttentionBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                            </DockPanel>
+                            <StackPanel>
+                                <TextBlock x:Name="_fullCheckText" Foreground="{StaticResource AttentionBrush}" TextWrapping="Wrap" />
+                                <Button x:Name="_fixFullCheckButton" Click="OnFixFullCheckClick" Margin="0,8,0,0" HorizontalAlignment="Left" />
+                            </StackPanel>
                         </Border>
 
                         <Border x:Name="_upsWarningBanner" Background="#FFF5F5" BorderBrush="{StaticResource AlertBrush}" BorderThickness="1" CornerRadius="4" Padding="10,8" Margin="0,10,0,0" Visibility="Collapsed">
@@ -53,59 +57,41 @@
                 <Border Style="{StaticResource Card}" Margin="0,14,0,0">
                     <StackPanel>
                         <TextBlock Style="{StaticResource SectionTitle}" Text="{l:Text settings.generalSection}" />
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="{l:Text setting.Language.label}" VerticalAlignment="Center" Margin="0,6,18,6" />
-                            <ComboBox Grid.Row="0" Grid.Column="1" x:Name="_languageCombo" Width="220" Margin="0,4,18,4" />
-                            <TextBlock Grid.Row="0" Grid.Column="2" Style="{StaticResource HelpText}" Text="{l:Text setting.Language.help}" VerticalAlignment="Center" />
-
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="{l:Text setting.BeepEnabled.label}" VerticalAlignment="Center" Margin="0,6,18,6" />
-                            <CheckBox Grid.Row="1" Grid.Column="1" x:Name="_beepCheck" Margin="0,6,18,6" />
-                            <TextBlock Grid.Row="1" Grid.Column="2" Style="{StaticResource HelpText}" Text="{l:Text setting.BeepEnabled.help}" VerticalAlignment="Center" />
-
-                            <TextBlock Grid.Row="2" Grid.Column="0" Text="{l:Text setting.TestMode.label}" VerticalAlignment="Center" Margin="0,6,18,6" />
-                            <CheckBox Grid.Row="2" Grid.Column="1" x:Name="_testModeCheck" Margin="0,6,18,6" />
-                            <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource HelpText}" Text="{l:Text setting.TestMode.help}" VerticalAlignment="Center" />
-
-                            <TextBlock Grid.Row="3" Grid.Column="0" Text="{l:Text settings.probesLabel}" VerticalAlignment="Center" Margin="0,6,18,6" />
-                            <TextBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" x:Name="_probeAddressesBox" MaxLength="200" Margin="0,4,0,4" />
-                        </Grid>
-
-                        <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,12,0,0">
+                        <DockPanel Margin="0,0,0,12">
+                            <ComboBox x:Name="_languageCombo" DockPanel.Dock="Right" Width="180" VerticalAlignment="Top" Margin="18,0,0,0" />
                             <StackPanel>
-                                <TextBlock Text="{l:Text settings.updatesLabel}" FontWeight="SemiBold" Margin="0,0,0,6" />
-                                <WrapPanel VerticalAlignment="Center">
-                                    <Button x:Name="_checkUpdatesButton" Content="{l:Text settings.checkUpdatesBtn}" Click="OnCheckUpdatesClick" Margin="0,4,8,4" />
-                                    <Button x:Name="_installUpdateButton" Style="{StaticResource AccentButton}" Click="OnInstallUpdateClick" Margin="0,4,8,4" Visibility="Collapsed" />
-                                    <Button x:Name="_releasePageButton" Content="{l:Text settings.viewReleaseLink}" Click="OnOpenReleasePageClick" Margin="0,4,8,4" Visibility="Collapsed" />
-                                    <Button Content="{l:Text home.openWizard}" Click="OnOpenWizardClick" Margin="0,4,0,4" />
-                                </WrapPanel>
-                                <TextBlock x:Name="_updateStatusText" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
+                                <TextBlock Text="{l:Text setting.Language.label}" TextWrapping="Wrap" />
+                                <TextBlock Style="{StaticResource HelpText}" Text="{l:Text setting.Language.help}" />
                             </StackPanel>
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,12">
+                            <CheckBox x:Name="_beepCheck" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="18,2,0,0" AutomationProperties.Name="{l:Text setting.BeepEnabled.label}" />
+                            <StackPanel>
+                                <TextBlock Text="{l:Text setting.BeepEnabled.label}" TextWrapping="Wrap" />
+                                <TextBlock Style="{StaticResource HelpText}" Text="{l:Text setting.BeepEnabled.help}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,12">
+                            <CheckBox x:Name="_testModeCheck" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="18,2,0,0" AutomationProperties.Name="{l:Text setting.TestMode.label}" />
+                            <StackPanel>
+                                <TextBlock Text="{l:Text setting.TestMode.label}" TextWrapping="Wrap" />
+                                <TextBlock Style="{StaticResource HelpText}" Text="{l:Text setting.TestMode.help}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <TextBlock Text="{l:Text settings.probesLabel}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                        <TextBox x:Name="_probeAddressesBox" MaxLength="200" />
+
+                        <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,8,0,0">
+                            <WrapPanel>
+                                <Button Content="{l:Text home.openWizard}" Click="OnOpenWizardClick" Margin="0,4,0,4" />
+                            </WrapPanel>
                         </Border>
                     </StackPanel>
                 </Border>
 
                 <Border Style="{StaticResource Card}" Margin="0,14,0,0" Padding="14,10">
                     <Expander Header="{l:Text settings.advancedTitle}" IsExpanded="False">
-                        <Grid x:Name="_advancedGrid" Margin="0,10,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                        </Grid>
+                        <StackPanel x:Name="_advancedPanel" Margin="0,12,0,0" />
                     </Expander>
                 </Border>
             </StackPanel>

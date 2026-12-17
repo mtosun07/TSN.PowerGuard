@@ -6,22 +6,36 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
         <StackPanel Margin="20">
             <Border x:Name="_summaryBanner" Style="{StaticResource Card}" Padding="16,12">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="_summarySymbol" Grid.Column="0" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,12,0" />
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <DockPanel>
+                    <TextBlock x:Name="_summarySymbol" DockPanel.Dock="Left" FontSize="20" FontWeight="Bold" VerticalAlignment="Top" Margin="0,0,12,0" />
+                    <StackPanel>
                         <TextBlock x:Name="_summaryText" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <TextBlock x:Name="_modeText" Style="{StaticResource HelpText}" Margin="0,4,0,0" />
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button Content="{l:Text home.openWizard}" Click="OnOpenWizardClick" Margin="0,4,8,0" />
+                            <Button Content="{l:Text btn.testAlert}" Click="OnTestAlertClick" Margin="0,4,0,0" />
+                        </WrapPanel>
                     </StackPanel>
-                    <WrapPanel Grid.Column="2" VerticalAlignment="Center" Margin="12,0,0,0">
-                        <Button Content="{l:Text home.openWizard}" Click="OnOpenWizardClick" Margin="0,0,8,0" />
-                        <Button Content="{l:Text btn.testAlert}" Click="OnTestAlertClick" />
+                </DockPanel>
+            </Border>
+
+            <Border x:Name="_offlineCard" Style="{StaticResource Card}" BorderBrush="{StaticResource AttentionBrush}" Margin="0,12,0,0" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock Text="{l:Text home.offlineTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="{l:Text home.offlineText}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button Content="{l:Text home.offlineCheck}" Click="OnCheckWhileOfflineClick" />
                     </WrapPanel>
-                </Grid>
+                    <TextBlock x:Name="_offlineHelp" Style="{StaticResource HelpText}" Margin="0,6,0,0" />
+                </StackPanel>
+            </Border>
+
+            <Border x:Name="_questionCard" Style="{StaticResource Card}" BorderBrush="{StaticResource AccentBrush}" Margin="0,12,0,0" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock x:Name="_questionText" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="{l:Text home.networkQuestionHelp}" Style="{StaticResource HelpText}" Margin="0,4,0,0" />
+                    <WrapPanel x:Name="_questionButtons" Margin="0,6,0,0" />
+                </StackPanel>
             </Border>
 
             <Border Style="{StaticResource Card}" Margin="0,12,0,0" Padding="16,10">
@@ -44,10 +58,10 @@
                     <StackPanel>
                         <TextBlock Style="{StaticResource SectionTitle}" Text="{l:Text home.powerCardTitle}" />
                         <TextBlock Style="{StaticResource HelpText}" Text="{l:Text home.powerCardDesc}" />
-                        <StackPanel Orientation="Horizontal" Margin="0,12,0,4">
-                            <TextBlock x:Name="_powerSymbol" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <DockPanel Margin="0,12,0,4">
+                            <TextBlock x:Name="_powerSymbol" DockPanel.Dock="Left" FontSize="16" FontWeight="Bold" VerticalAlignment="Top" Margin="0,0,8,0" />
                             <TextBlock x:Name="_powerStateText" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
-                        </StackPanel>
+                        </DockPanel>
                         <TextBlock x:Name="_powerNoticeText" Foreground="{StaticResource AttentionBrush}" TextWrapping="Wrap" Margin="0,4,0,4" Visibility="Collapsed" />
                         <TextBlock x:Name="_powerPauseText" Style="{StaticResource HelpText}" Margin="0,2,0,4" Visibility="Collapsed" />
                         <WrapPanel Margin="0,8,0,10">
@@ -59,16 +73,17 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,6">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="{Binding Symbol}" Foreground="{Binding Brush}" FontWeight="Bold" Margin="0,0,8,0" />
-                                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,8,0" />
-                                            <TextBlock Grid.Column="2" Text="{Binding Health}" Foreground="{Binding Brush}" TextWrapping="Wrap" />
-                                        </Grid>
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Left" Text="{Binding Symbol}" Foreground="{Binding Brush}" FontWeight="Bold" MinWidth="20" Margin="0,0,4,0" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding Health}" Foreground="{Binding Brush}" TextWrapping="Wrap" />
+                                                <WrapPanel Margin="0,4,0,0" Visibility="{Binding ActionVisibility}">
+                                                    <Button Content="{l:Text home.trustDevice}" Tag="{Binding Id}" Click="OnTrustDeviceClick" Margin="0,2,8,2" />
+                                                    <Button Content="{l:Text home.chooseDevice}" Tag="{Binding Id}" Click="OnChooseDeviceClick" Margin="0,2,0,2" />
+                                                </WrapPanel>
+                                            </StackPanel>
+                                        </DockPanel>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
@@ -81,10 +96,10 @@
                     <StackPanel>
                         <TextBlock Style="{StaticResource SectionTitle}" Text="{l:Text home.internetCardTitle}" />
                         <TextBlock Style="{StaticResource HelpText}" Text="{l:Text home.internetCardDesc}" />
-                        <StackPanel Orientation="Horizontal" Margin="0,12,0,4">
-                            <TextBlock x:Name="_internetSymbol" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <DockPanel Margin="0,12,0,4">
+                            <TextBlock x:Name="_internetSymbol" DockPanel.Dock="Left" FontSize="16" FontWeight="Bold" VerticalAlignment="Top" Margin="0,0,8,0" />
                             <TextBlock x:Name="_internetStateText" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
-                        </StackPanel>
+                        </DockPanel>
                         <TextBlock x:Name="_internetModeText" Style="{StaticResource HelpText}" Margin="0,4,0,4" />
                         <TextBlock x:Name="_internetPauseText" Style="{StaticResource HelpText}" Margin="0,2,0,4" Visibility="Collapsed" />
                         <WrapPanel Margin="0,8,0,10">

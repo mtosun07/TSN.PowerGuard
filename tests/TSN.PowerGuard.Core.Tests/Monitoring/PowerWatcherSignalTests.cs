@@ -10,7 +10,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
     public sealed class PowerWatcherSignalTests
     {
         private const string _modemIp = "192.168.1.1";
-        private const string _cameraIp = "192.168.1.101";
+        private const string _cameraIp = "192.168.1.230";
         private const string _homeSsid = "HomeWifi";
         private const string _hotspotSsid = "PhoneHotspot";
         private const string _modemBssid = "AA:BB:CC:DD:EE:01";
@@ -27,6 +27,114 @@ namespace TSN.PowerGuard.Tests.Monitoring
             }
         };
 
+        private static MonitorHarness CreateConnected(PowerGuardSettings settings)
+        {
+            var harness = new MonitorHarness(settings) { WifiConnected = true, ConnectedSsid = _homeSsid, ConnectedBssid = _modemBssid };
+            harness.Up.UnionWith(new[] { _modemIp, _cameraIp });
+            return harness;
+        }
+        private static void Broadcast(MonitorHarness harness, params string[] ssids) => harness.OnScan = h =>
+        {
+            h.BssEntries.Clear();
+            h.BssEntries.AddRange(ssids.Select(x => new WifiBssEntry(MonitorHarness.WifiInterfaceId, x, _modemBssid, -55, 2412000, h.UtcNow.AddSeconds(1))));
+        };
+
+        [TestMethod]
+        public void Tick_ModemAndRepeaterLosePowerAndComeBack_ShowsTheWarningThenCancelsIt()
+        {
+            var settings = new PowerGuardSettings
+            {
+                Devices = new[]
+                {
+                    new PowerDevice("modem", "Modem", true, true, _modemIp, null, true, _homeSsid, null, false, null),
+                    new PowerDevice("repeater", "Repeater", true, true, _cameraIp, null, true, "Repeater_5G", null, false, null)
+                }
+            };
+            using (var harness = CreateConnected(settings))
+            {
+                harness.RunUntil(5);
+                harness.TakeEvents();
+                harness.Up.Clear();
+                harness.WifiConnected = false;
+                Broadcast(harness, "Neighbour");
+                harness.RunUntil(95);
+                Assert.AreEqual(0, harness.PresentCount);
+                harness.RunUntil(115);
+                Assert.AreEqual(1, harness.PresentCount);
+                Assert.AreEqual(AlertKind.Warning, harness.Status.Alert);
+                Broadcast(harness, "Neighbour", "Repeater_5G");
+                harness.RunUntil(140);
+                Assert.AreEqual(AlertKind.None, harness.Status.Alert);
+                Assert.AreEqual(MonitorState.Normal, harness.Status.State);
+                Assert.AreEqual(1, harness.Count("PG1035"));
+                Assert.AreEqual(0, harness.ShutdownRequests.Count);
+            }
+        }
+        [TestMethod]
+        public void Tick_WifiTurnedOffWhileAnUnrelatedCableIsConnected_IsNotTreatedAsAnOutage()
+        {
+            using (var harness = CreateConnected(CreateHomeAndCameraSettings()))
+            {
+                harness.OffSubnetAdapters.Add(MonitorHarness.EthernetAdapterId);
+                harness.EthernetMediaConnected = true;
+                harness.RunUntil(5);
+                harness.WifiSoftwareOn = false;
+                harness.WifiConnected = false;
+                harness.Up.Clear();
+                harness.RunUntil(1000);
+                Assert.AreEqual(MonitorState.LocalNetworkOff, harness.Status.State);
+                Assert.AreEqual(0, harness.PresentCount);
+            }
+        }
+        [TestMethod]
+        public void Tick_WiredComputerWithWifiTurnedOffLosesTheModem_StillDetectsTheOutage()
+        {
+            using (var harness = CreateConnected(CreateHomeAndCameraSettings()))
+            {
+                harness.WifiSoftwareOn = false;
+                harness.WifiConnected = false;
+                harness.EthernetMediaConnected = true;
+                harness.RunUntil(5);
+                harness.EthernetMediaConnected = false;
+                harness.Up.Clear();
+                harness.RunUntil(115);
+                Assert.AreEqual(1, harness.PresentCount);
+            }
+        }
+        [TestMethod]
+        public void Tick_UserDisconnectsFromWifiAndNoDeviceHasANetwork_WaitsWhileTheNetworkIsOnTheAir()
+        {
+            var settings = new PowerGuardSettings { Devices = new[] { new PowerDevice("cam", "Camera", true, true, _cameraIp, null, false, null, null, false, null) } };
+            using (var harness = CreateConnected(settings))
+            {
+                harness.RunUntil(5);
+                harness.TakeEvents();
+                harness.WifiConnected = false;
+                harness.Up.Clear();
+                harness.Routes[_cameraIp] = null;
+                Broadcast(harness, _homeSsid);
+                harness.RunUntil(1000);
+                Assert.AreEqual(MonitorState.LocalNetworkOff, harness.Status.State);
+                CollectionAssert.AreEqual(new[] { "PG1020" }, harness.TakeEvents());
+                Broadcast(harness);
+                harness.RunUntil(1130);
+                Assert.AreEqual(1, harness.PresentCount);
+            }
+        }
+        [TestMethod]
+        public void Tick_StartedWhileDisconnectedFromTheLearnedNetworkOnTheAir_DoesNotWarn()
+        {
+            var settings = new PowerGuardSettings { Devices = new[] { new PowerDevice("cam", "Camera", true, true, _cameraIp, null, false, null, null, false, null) } };
+            var learned = new LearnedDevice("cam", _cameraIp, _cameraIp, new[] { new LearnedHardwareAddress(_modemBssid, _homeSsid, "50:51:52:53:54:55") });
+            using (var harness = new MonitorHarness(settings, TimeSpan.Zero, null, learned))
+            {
+                harness.Routes[_cameraIp] = null;
+                Broadcast(harness, _homeSsid);
+                harness.RunUntil(1000);
+                Assert.AreEqual(MonitorState.LocalNetworkOff, harness.Status.State);
+                Assert.AreEqual(0, harness.PresentCount);
+            }
+        }
         [TestMethod]
         public void Tick_PingOrDirectCableSucceeds_DoesNotTriggerWifiScan()
         {
@@ -58,7 +166,6 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 harness.Up.UnionWith(new[] { _modemIp, _cameraIp });
                 harness.RunUntil(5);
                 harness.TakeEvents();
-                var pingsBeforeSwitch = harness.PingCount;
                 harness.ConnectedSsid = _hotspotSsid;
                 harness.ConnectedBssid = _otherBssid;
                 harness.OffSubnetAdapters.Add(MonitorHarness.WifiAdapterId);
@@ -69,7 +176,6 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 Assert.IsNull(harness.Status.DownSince);
                 Assert.AreEqual(0, harness.PresentCount);
                 Assert.IsTrue(harness.ScanCount >= 1);
-                Assert.AreEqual(pingsBeforeSwitch, harness.PingCount);
                 Assert.AreEqual(1, harness.Count("PG2001"));
                 Assert.AreEqual(DeviceHealth.Working, harness.Status.Devices[0].Health);
                 Assert.AreEqual(DeviceSignalKind.Wifi, harness.Status.Devices[0].Signal);

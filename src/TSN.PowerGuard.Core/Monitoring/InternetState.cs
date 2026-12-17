@@ -20,6 +20,8 @@
         /// <summary>Internet access is currently unavailable across the checked networks.</summary>
         Offline = 6,
         /// <summary>The computer's local network connections are turned off.</summary>
-        LocalNetworkOff = 7
+        LocalNetworkOff = 7,
+        /// <summary>The last check failed and is being repeated before the connection is considered lost.</summary>
+        Checking = 8
     }
 }

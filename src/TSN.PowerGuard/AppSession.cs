@@ -35,6 +35,7 @@ namespace TSN.PowerGuard
         private Translator _translator;
         private PowerGuardSettings _settings;
         private MonitorStatus _status;
+        private string _serviceVersion = string.Empty;
         private bool _incompatible;
 
         public event EventHandler StatusChanged;
@@ -44,6 +45,7 @@ namespace TSN.PowerGuard
         public Translator Translator => _translator;
         public PowerGuardSettings Settings => _settings;
         public MonitorStatus Status => _status;
+        public string ServiceVersion => _serviceVersion;
         public bool IsConnected => _client.IsConnected;
         public bool IsIncompatible => _incompatible;
 
@@ -61,6 +63,7 @@ namespace TSN.PowerGuard
                     if (!string.Equals(settings.Language, _settings.Language, StringComparison.OrdinalIgnoreCase))
                         _translator = Translator.Load(AppPaths.LanguageDirectory, settings.Language, CultureInfo.CurrentUICulture);
                     _settings = settings;
+                    _serviceVersion = message.ServiceVersion;
                     SettingsChanged?.Invoke(this, EventArgs.Empty);
                     break;
                 case IpcMessageTypes.SaveResult:
@@ -75,7 +78,10 @@ namespace TSN.PowerGuard
         private void ApplyConnection()
         {
             if (!_client.IsConnected)
+            {
                 _status = null;
+                _serviceVersion = string.Empty;
+            }
             _incompatible = false;
             StatusChanged?.Invoke(this, EventArgs.Empty);
         }

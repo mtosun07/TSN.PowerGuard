@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
@@ -22,14 +23,15 @@ namespace TSN.PowerGuard.Views
         {
             InitializeComponent();
             _session = session;
-            _deviceChoices = new ObservableCollection<WizardChoice>();
-            _networkChoices = new ObservableCollection<WizardChoice>();
+            _picker = new DevicePicker(session, session.Settings.Devices, false) { AddsNetworks = true };
+            _devices = Array.Empty<PowerDevice>();
+            _networkChoices = new List<NetworkChoice>();
             _verifyRows = new ObservableCollection<VerifyRow>();
-            _deviceChoicesGrid.ItemsSource = _deviceChoices;
-            _networkChoicesGrid.ItemsSource = _networkChoices;
+            _pickerHost.Content = _picker;
             _verifyGrid.ItemsSource = _verifyRows;
             SourceInitialized += OnSourceInitialized;
-            LoadDiscovery();
+            ShowSavedValues();
+            LoadNetworks();
             _session.SaveCompleted += OnSaveCompleted;
             UpdateStepVisuals();
         }
@@ -40,9 +42,11 @@ namespace TSN.PowerGuard.Views
         private const int _secondsPerMinute = 60;
 
         private readonly AppSession _session;
-        private readonly ObservableCollection<WizardChoice> _deviceChoices;
-        private readonly ObservableCollection<WizardChoice> _networkChoices;
+        private readonly DevicePicker _picker;
+        private readonly List<NetworkChoice> _networkChoices;
         private readonly ObservableCollection<VerifyRow> _verifyRows;
+        private IReadOnlyList<PowerDevice> _devices;
+        private IReadOnlyList<string> _preferredProfiles = Array.Empty<string>();
         private int _step = 1;
         private bool _awaitingSave;
 
@@ -56,35 +60,29 @@ namespace TSN.PowerGuard.Views
             if (Height > area.Height - 24)
                 Height = Math.Max(MinHeight, area.Height - 24);
         }
-        private void LoadDiscovery()
+        private void LoadNetworks()
         {
-            var existing = _session.Settings;
-            var gateway = NetworkAdapters.GetDefaultGateway();
-            if (!string.IsNullOrEmpty(gateway))
-                _deviceChoices.Add(new WizardChoice(true, "Modem", gateway, () => new PowerDevice(null, "Modem", true, true, gateway, string.Empty, false, string.Empty, string.Empty, false, string.Empty)));
-            var wlan = new WlanClient();
-            var bss = wlan.GetVisibleNetworks();
-            if (!bss.AccessDenied)
-                foreach (var entry in bss.Entries.GroupBy(x => x.Ssid + "|" + x.Bssid, StringComparer.OrdinalIgnoreCase).Select(g => g.OrderByDescending(x => x.Rssi).First()).OrderByDescending(x => x.Rssi))
-                {
-                    var selected = _deviceChoices.Count == 0;
-                    _deviceChoices.Add(new WizardChoice(selected, entry.Ssid, entry.Ssid + " [" + entry.Bssid + "]", () => new PowerDevice(null, entry.Ssid, true, false, string.Empty, string.Empty, true, entry.Ssid, entry.Bssid, false, string.Empty)));
-                }
-            foreach (var nic in new NetworkAdapters().GetPhysicalAdapters().Where(x => x.Kind == PhysicalAdapterKind.Ethernet))
-                _deviceChoices.Add(new WizardChoice(false, nic.Name, nic.AdapterId, () => new PowerDevice(null, nic.Name, true, false, string.Empty, string.Empty, false, string.Empty, string.Empty, true, nic.AdapterId)));
             var translator = _session.Translator;
+            var existing = _session.Settings.Networks;
             foreach (var profile in WlanClient.GetProfiles())
             {
-                var preselect = _networkChoices.Count == 0;
-                _networkChoices.Add(new WizardChoice(preselect, profile, translator["networks.kindWifi"], () => new MonitoredNetwork(null, profile, NetworkTargetKind.Wifi, profile, string.Empty, true)));
+                var isExisting = existing.Any(x => x.Kind == NetworkTargetKind.Wifi && string.Equals(x.WifiProfile, profile, StringComparison.OrdinalIgnoreCase));
+                _networkChoices.Add(new NetworkChoice(new MonitoredNetwork(null, profile, NetworkTargetKind.Wifi, profile, string.Empty, true), translator[isExisting ? "wizard.networkExisting" : "networks.kindWifi"], isExisting));
             }
-            foreach (var nic in new NetworkAdapters().GetPhysicalAdapters().Where(x => x.Kind == PhysicalAdapterKind.Ethernet))
-                _networkChoices.Add(new WizardChoice(false, nic.Name, translator["networks.kindEthernet"], () => new MonitoredNetwork(null, nic.Name, NetworkTargetKind.Ethernet, string.Empty, nic.AdapterId, true)));
+            foreach (var adapter in new NetworkAdapters().GetPhysicalAdapters().Where(x => x.Kind == PhysicalAdapterKind.Ethernet))
+            {
+                var isExisting = existing.Any(x => x.Kind == NetworkTargetKind.Ethernet && string.Equals(x.AdapterId, adapter.AdapterId, StringComparison.OrdinalIgnoreCase));
+                _networkChoices.Add(new NetworkChoice(new MonitoredNetwork(null, adapter.Name, NetworkTargetKind.Ethernet, string.Empty, adapter.AdapterId, true), translator[isExisting ? "wizard.networkExisting" : "networks.kindEthernet"], isExisting));
+            }
+        }
+        private void ShowSavedValues()
+        {
+            var existing = _session.Settings;
             _wizardUpsMinutes.Text = Math.Max(1, (int)Math.Round(existing.UpsRuntimeSeconds / (double)_secondsPerMinute)).ToString(CultureInfo.InvariantCulture);
             _wizardNotifyRadio.IsChecked = !existing.InternetSwitchEnabled;
             _wizardSwitchRadio.IsChecked = existing.InternetSwitchEnabled;
             _wizardFastRadio.IsChecked = existing.TimingPreset == TimingPreset.Fast;
-            _wizardBalancedRadio.IsChecked = existing.TimingPreset != TimingPreset.Fast && existing.TimingPreset != TimingPreset.Cautious;
+            _wizardBalancedRadio.IsChecked = existing.TimingPreset == TimingPreset.Balanced;
             _wizardCautiousRadio.IsChecked = existing.TimingPreset == TimingPreset.Cautious;
         }
         private void UpdateStepVisuals()
@@ -95,7 +93,7 @@ namespace TSN.PowerGuard.Views
             _backButton.Visibility = _step > 1 ? Visibility.Visible : Visibility.Collapsed;
             _nextButton.Visibility = _step < _totalSteps ? Visibility.Visible : Visibility.Collapsed;
             _finishButton.Visibility = _step == _totalSteps ? Visibility.Visible : Visibility.Collapsed;
-            _errorText.Text = string.Empty;
+            _errorText.Visibility = Visibility.Collapsed;
             if (_step == _totalSteps)
                 BuildVerificationRows();
         }
@@ -104,27 +102,25 @@ namespace TSN.PowerGuard.Views
             _verifyRows.Clear();
             var translator = _session.Translator;
             var notTested = translator["wizard.notTested"];
-            foreach (var choice in _deviceChoices.Where(x => x.Selected))
-            {
-                var dev = choice.CreateDevice();
-                _verifyRows.Add(new VerifyRow(dev.Name, choice.Detail, notTested, dev, null));
-            }
+            foreach (var device in _session.Settings.Devices.Concat(_devices).Where(x => x.IsMonitored))
+                _verifyRows.Add(new VerifyRow(device.Name, string.Join(", ", new[] { device.HasPing ? device.Address : null }.Concat(device.HasWifi ? device.WifiNetworks.Select(x => x.Ssid) : Enumerable.Empty<string>()).Concat(new[] { device.HasDirectCable ? translator["status.signalDirectCable"] : null }).Where(x => !string.IsNullOrEmpty(x))), notTested, device, null));
             _verifyRows.Add(new VerifyRow(translator["home.internetCardTitle"], string.Join(", ", _session.Settings.InternetProbeAddresses), notTested, null, _session.Settings.InternetProbeAddresses.ToArray()));
         }
         private PowerGuardSettings BuildDraftSettings()
         {
             var settings = PowerGuardSettings.FromJson(_session.Settings.ToJson());
             settings.WizardCompleted = true;
-            var selectedDevices = _deviceChoices.Where(x => x.Selected).Select(x => x.CreateDevice()).ToArray();
-            if (selectedDevices.Length > 0)
-                settings.Devices = selectedDevices;
-            var selectedNetworks = _networkChoices.Where(x => x.Selected).Select(x => x.CreateNetwork()).ToArray();
-            if (selectedNetworks.Length > 0)
-                settings.Networks = selectedNetworks;
+            settings.Devices = settings.Devices.Concat(_devices).ToArray();
+            settings.Networks = settings.Networks.Concat(_networkChoices.Where(x => x.CanSelect && x.IsSelected).OrderBy(x => x.Network.Kind == NetworkTargetKind.Wifi && _preferredProfiles.Contains(x.Network.WifiProfile, StringComparer.OrdinalIgnoreCase) ? 0 : 1).Select(x => x.Network)).ToArray();
             settings.InternetSwitchEnabled = _wizardSwitchRadio.IsChecked == true;
             if (int.TryParse(_wizardUpsMinutes.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes))
                 settings.UpsRuntimeSeconds = Math.Max(1, minutes) * _secondsPerMinute;
-            settings.TimingPreset = _wizardFastRadio.IsChecked == true ? TimingPreset.Fast : _wizardCautiousRadio.IsChecked == true ? TimingPreset.Cautious : TimingPreset.Balanced;
+            if (_wizardFastRadio.IsChecked == true)
+                settings.TimingPreset = TimingPreset.Fast;
+            else if (_wizardBalancedRadio.IsChecked == true)
+                settings.TimingPreset = TimingPreset.Balanced;
+            else if (_wizardCautiousRadio.IsChecked == true)
+                settings.TimingPreset = TimingPreset.Cautious;
             return settings;
         }
         private void OnBackClick(object sender, RoutedEventArgs e)
@@ -135,8 +131,22 @@ namespace TSN.PowerGuard.Views
                 UpdateStepVisuals();
             }
         }
+        private void TakeDevices()
+        {
+            var previous = _preferredProfiles;
+            _devices = _picker.CreateDevices();
+            _preferredProfiles = _picker.AddsNetworks ? _picker.FindSavedProfiles(_session.Settings.Devices.Concat(_devices).ToArray()) : Array.Empty<string>();
+            foreach (var choice in _networkChoices.Where(x => x.CanSelect && x.Network.Kind == NetworkTargetKind.Wifi))
+                if (_preferredProfiles.Contains(choice.Network.WifiProfile, StringComparer.OrdinalIgnoreCase))
+                    choice.IsSelected = true;
+                else if (previous.Contains(choice.Network.WifiProfile, StringComparer.OrdinalIgnoreCase))
+                    choice.IsSelected = false;
+            _networkList.ItemsSource = _networkChoices.OrderBy(x => x.IsSelected ? 0 : 1).ToArray();
+        }
         private void OnNextClick(object sender, RoutedEventArgs e)
         {
+            if (_step == 1)
+                TakeDevices();
             if (_step < _totalSteps)
             {
                 _step++;
@@ -152,7 +162,8 @@ namespace TSN.PowerGuard.Views
             {
                 foreach (var row in _verifyRows)
                 {
-                    var found = await Task.Run(() => CheckVerifyRow(row, timeout)).ConfigureAwait(true);
+                    row.Result = translator["devices.testing"];
+                    var found = await Task.Run(() => CheckRowAsync(row, timeout)).ConfigureAwait(true);
                     row.Result = found != null ? "\u2713 " + translator.Format("wizard.ok", found) : "\u2716 " + translator["wizard.fail"];
                 }
             }
@@ -178,8 +189,13 @@ namespace TSN.PowerGuard.Views
                 _awaitingSave = false;
                 _finishButton.IsEnabled = true;
                 _skipButton.IsEnabled = true;
-                Close();
+                ShowError(_session.Translator["status.noService"]);
             }
+        }
+        private void ShowError(string text)
+        {
+            _errorText.Text = "\u2716 " + text;
+            _errorText.Visibility = Visibility.Visible;
         }
         private void OnSaveCompleted(object sender, SaveResultEventArgs e)
         {
@@ -191,39 +207,17 @@ namespace TSN.PowerGuard.Views
             if (e.IsSaved)
                 Close();
             else
-                _errorText.Text = "\u2716 " + string.Join(" ", e.Errors.Select(x => _session.Translator.Format(x)));
+                ShowError(string.Join(" ", e.Errors.Select(x => _session.Translator.Format(x))));
         }
 
-        private static string CheckVerifyRow(VerifyRow row, int timeoutMs)
+        private static async Task<string> CheckRowAsync(VerifyRow row, int timeoutMs)
         {
-            if (row.ProbeAddresses != null && row.ProbeAddresses.Length > 0)
-            {
-                var results = new Pinger().Ping(row.ProbeAddresses, timeoutMs, 1);
-                for (var i = 0; i < results.Count; i++)
-                    if (results[i])
-                        return row.ProbeAddresses[i];
-                return null;
-            }
-            var device = row.Device;
-            if (device == null)
-                return null;
-            if (device.HasDirectCable)
-            {
-                var nic = new NetworkAdapters().GetPhysicalAdapters().FirstOrDefault(x => string.Equals(x.AdapterId, device.DirectCableAdapterId, StringComparison.OrdinalIgnoreCase));
-                if (nic != null && nic.IsEnabled && nic.IsMediaConnected)
-                    return nic.Name;
-            }
-            if (device.HasPing && SettingsValidator.IsValidAddress(device.Address) && new Pinger().Ping(new[] { device.Address }, timeoutMs, 2)[0])
-                return device.Address;
-            if (device.HasWifi)
-            {
-                var wlan = new WlanClient();
-                wlan.StartScan();
-                System.Threading.Thread.Sleep(2000);
-                var hit = wlan.GetVisibleNetworks().Entries.FirstOrDefault(x => string.Equals(x.Ssid, device.WifiSsid, StringComparison.OrdinalIgnoreCase) && (string.IsNullOrEmpty(device.WifiBssid) || string.Equals(x.Bssid, device.WifiBssid, StringComparison.OrdinalIgnoreCase)));
-                if (hit != null)
-                    return hit.Ssid;
-            }
+            if (row.Device != null)
+                return await DeviceTester.TestAsync(row.Device, row.Device.Address, timeoutMs).ConfigureAwait(false);
+            var results = new Pinger().Ping(row.ProbeAddresses, timeoutMs, 1);
+            for (var i = 0; i < results.Count; i++)
+                if (results[i])
+                    return row.ProbeAddresses[i];
             return null;
         }
 
@@ -235,36 +229,23 @@ namespace TSN.PowerGuard.Views
 
 
 
-        private sealed class WizardChoice
+        private sealed class NetworkChoice
         {
-            public WizardChoice(bool selected, string name, string detail, Func<PowerDevice> createDevice)
+            public NetworkChoice(MonitoredNetwork network, string detail, bool isExisting)
             {
-                Selected = selected;
-                Name = name;
+                Network = network;
                 Detail = detail;
-                _createDevice = createDevice;
-            }
-            public WizardChoice(bool selected, string name, string detail, Func<MonitoredNetwork> createNetwork)
-            {
-                Selected = selected;
-                Name = name;
-                Detail = detail;
-                _createNetwork = createNetwork;
+                CanSelect = !isExisting;
+                IsSelected = isExisting;
             }
 
 
 
-            private readonly Func<PowerDevice> _createDevice;
-            private readonly Func<MonitoredNetwork> _createNetwork;
-
-            public bool Selected { get; set; }
-            public string Name { get; }
+            public MonitoredNetwork Network { get; }
+            public string Name => Network.Name;
             public string Detail { get; }
-
-
-
-            public PowerDevice CreateDevice() => _createDevice();
-            public MonitoredNetwork CreateNetwork() => _createNetwork();
+            public bool CanSelect { get; }
+            public bool IsSelected { get; set; }
         }
 
         private sealed class VerifyRow : INotifyPropertyChanged

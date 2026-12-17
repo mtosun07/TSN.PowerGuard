@@ -96,6 +96,12 @@
         public const string AdaptersRestoredOnStartup = "PG2006";
         /// <summary>No watched device is responding. Value: the number of watched devices.</summary>
         public const string AllDevicesDown = "PG2007";
+        /// <summary>A device received a new IP address and was matched by its hardware MAC address. Values: the device name, the new IP address.</summary>
+        public const string DeviceAddressUpdated = "PG2008";
+        /// <summary>Another device answers at the address of a watched device, so the answer does not count. Values: the device name, the IP address.</summary>
+        public const string OtherDeviceAtAddress = "PG2009";
+        /// <summary>Protection waits because the computer is connected to a network that is not recognized as the home network. Value: the network name.</summary>
+        public const string UnknownNetwork = "PG2010";
         /// <summary>Internet connectivity was lost.</summary>
         public const string InternetConnectionLost = "PG2101";
         /// <summary>Internet connectivity returned. Value: the active network name.</summary>

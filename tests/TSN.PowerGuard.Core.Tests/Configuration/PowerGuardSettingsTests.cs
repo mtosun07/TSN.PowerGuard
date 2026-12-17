@@ -133,9 +133,11 @@ namespace TSN.PowerGuard.Tests.Configuration
                 RestoreWokenAdapters = false,
                 WakeCheckIntervalSeconds = 120,
                 InternetProbeAddresses = new[] { "1.0.0.1", "8.8.4.4" },
+                HomeWifiNames = new[] { "Salon" },
+                OtherWifiNames = new[] { "Telefon", "Ofis" },
                 Devices = new[]
                 {
-                    new PowerDevice("d1", "Modem", true, true, "192.168.0.1", null, true, "EvAğı", "aa-bb-cc-dd-ee-ff", true, "{NIC-1}"),
+                    new PowerDevice("d1", "Modem", true, true, "192.168.0.1", null, true, new[] { new DeviceWifiNetwork("EvAğı", "aa-bb-cc-dd-ee-ff"), new DeviceWifiNetwork("EvAğı_5G", null) }, true, "{NIC-1}"),
                     new PowerDevice("d2", "Kamera", true, true, "192.168.0.50", "d1", false, null, null, false, null)
                 },
                 Networks = new[]
@@ -150,9 +152,20 @@ namespace TSN.PowerGuard.Tests.Configuration
             var copy = PowerGuardSettings.FromJson(JsonValue.Parse(json.ToString(true)));
             Assert.AreEqual(json.ToString(), copy.ToJson().ToString());
             Assert.AreEqual("AA:BB:CC:DD:EE:FF", copy.Devices[0].WifiBssid);
+            CollectionAssert.AreEqual(new[] { "EvAğı", "EvAğı_5G" }, copy.Devices[0].WifiNetworks.Select(x => x.Ssid).ToArray());
+            CollectionAssert.AreEqual(new[] { "Salon" }, copy.HomeWifiNames.ToArray());
+            CollectionAssert.AreEqual(new[] { "Telefon", "Ofis" }, copy.OtherWifiNames.ToArray());
             Assert.AreEqual("d1", copy.Devices[1].ConnectedToDeviceId);
             Assert.AreEqual(NetworkTargetKind.Ethernet, copy.Networks[1].Kind);
             CollectionAssert.AreEqual(new[] { "1.0.0.1", "8.8.4.4" }, copy.InternetProbeAddresses.ToArray());
+        }
+        [TestMethod]
+        public void FromJson_DeviceSavedByVersion20_KeepsItsSingleNetwork()
+        {
+            var settings = PowerGuardSettings.FromJson(JsonValue.Parse("{\"SchemaVersion\":2,\"Devices\":[{\"Id\":\"d1\",\"Name\":\"Modem\",\"Enabled\":true,\"CheckWifi\":true,\"WifiSsid\":\"Home\",\"WifiBssid\":\"AA:BB:CC:DD:EE:FF\"}]}"));
+            var network = settings.Devices.Single().WifiNetworks.Single();
+            Assert.AreEqual("Home", network.Ssid);
+            Assert.AreEqual("AA:BB:CC:DD:EE:FF", network.Bssid);
         }
         [TestMethod]
         public void ResetToDefaults_ChangedSettings_RestoresScalarsAndKeepsDevicesAndNetworks()
@@ -162,6 +175,7 @@ namespace TSN.PowerGuard.Tests.Configuration
                 Language = "tr",
                 PowerWatcherEnabled = false,
                 OutageSeconds = 30,
+                HomeWifiNames = new[] { "Salon" },
                 Devices = new[] { new PowerDevice("d1", "Modem", true, true, "192.168.0.1", null, false, null, null, false, null) },
                 Networks = new[] { new MonitoredNetwork("n1", "WiFi", NetworkTargetKind.Wifi, "P", null, true) }
             };
@@ -172,6 +186,7 @@ namespace TSN.PowerGuard.Tests.Configuration
             Assert.AreEqual(90, settings.OutageSeconds);
             Assert.AreEqual(1, settings.Devices.Count);
             Assert.AreEqual(1, settings.Networks.Count);
+            Assert.AreEqual(1, settings.HomeWifiNames.Count);
         }
         [TestMethod]
         public void GetNumber_And_Find_FollowCatalogContracts()

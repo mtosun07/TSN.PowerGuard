@@ -8,11 +8,11 @@ using TSN.PowerGuard.Monitoring;
 
 namespace TSN.PowerGuard.Tests.Monitoring
 {
-    internal sealed class MonitorHarness : IClock, IPinger, IWifiClient, INetworkAdapters, IEventLog, ISystemShutdown, IAlertPresenter, IAdapterStateStore, IDisposable
+    internal sealed class MonitorHarness : IClock, IPinger, IWifiClient, INetworkAdapters, IEventLog, ISystemShutdown, IAlertPresenter, IAdapterStateStore, ILearnedDeviceStore, ILanSweeper, IDisposable
     {
         public MonitorHarness(PowerGuardSettings settings) : this(settings, TimeSpan.Zero, null) { }
         public MonitorHarness(PowerGuardSettings settings, TimeSpan uptime) : this(settings, uptime, null) { }
-        public MonitorHarness(PowerGuardSettings settings, TimeSpan uptime, IReadOnlyList<WokenAdapterRecord> initialWoken)
+        public MonitorHarness(PowerGuardSettings settings, TimeSpan uptime, IReadOnlyList<WokenAdapterRecord> initialWoken, params LearnedDevice[] learned)
         {
             _events = new List<string>();
             _statuses = new List<MonitorStatus>();
@@ -26,11 +26,13 @@ namespace TSN.PowerGuard.Tests.Monitoring
             _shutdownRequests = new List<bool>();
             _adapterCalls = new List<string>();
             _profileSsids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            _macByIp = new Dictionary<string, string>(StringComparer.Ordinal);
+            Learned = learned;
             WifiSoftwareOn = true;
             WifiHardwareOn = true;
             WifiAdapterEnabled = true;
             EthernetEnabled = true;
-            _monitor = new PowerMonitor(settings, this, this, this, this, this, this, this, this, uptime);
+            _monitor = new PowerMonitor(settings, this, this, this, this, this, this, this, this, this, this, uptime);
             _monitor.StatusChanged += (sender, e) => _statuses.Add(_monitor.Status);
         }
 
@@ -55,6 +57,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
         private readonly List<bool> _shutdownRequests;
         private readonly List<string> _adapterCalls;
         private readonly Dictionary<string, string> _profileSsids;
+        private readonly Dictionary<string, string> _macByIp;
         private TimeSpan _elapsed;
         private TimeSpan _nextTick;
 
@@ -71,6 +74,11 @@ namespace TSN.PowerGuard.Tests.Monitoring
         public List<bool> ShutdownRequests => _shutdownRequests;
         public List<string> AdapterCalls => _adapterCalls;
         public Dictionary<string, string> ProfileSsids => _profileSsids;
+        public Dictionary<string, string> MacByIp => _macByIp;
+        public IReadOnlyList<LearnedDevice> Learned { get; private set; }
+        public string Gateway { get; set; }
+        public int SweepCount { get; private set; }
+        public Action<MonitorHarness> OnSweep { get; set; }
         public MetricOverrideRecord MetricOverride { get; set; }
         public TimeSpan ClockShift { get; set; }
         public bool WifiSoftwareOn { get; set; }
@@ -83,6 +91,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
         public bool EthernetEnabled { get; set; }
         public bool EthernetMediaConnected { get; set; }
         public bool DenyScanAccess { get; set; }
+        public bool DeferScan { get; set; }
         public bool FailWakeOperations { get; set; }
         public Action<MonitorHarness> OnScan { get; set; }
         public Action<MonitorHarness> OnWake { get; set; }
@@ -141,6 +150,11 @@ namespace TSN.PowerGuard.Tests.Monitoring
             _monitor.NotifyResumed();
             Signal();
         }
+        public void TrustDevice(string deviceId)
+        {
+            _monitor.TrustDevice(deviceId);
+            Signal();
+        }
         public void ApplySettings(PowerGuardSettings settings)
         {
             _monitor.ApplySettings(settings);
@@ -168,6 +182,8 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 return WifiScanOutcome.AccessDenied;
             if (!WifiAdapterEnabled || !WifiSoftwareOn || !WifiHardwareOn)
                 return WifiScanOutcome.NoUsableAdapter;
+            if (DeferScan)
+                return WifiScanOutcome.Deferred;
             OnScan?.Invoke(this);
             return WifiScanOutcome.Started;
         }
@@ -200,6 +216,16 @@ namespace TSN.PowerGuard.Tests.Monitoring
             _adapterCalls.Add("MetricRestore:" + (state?.AdapterId ?? string.Empty));
             MetricOverride = null;
             return state != null;
+        }
+        public IReadOnlyList<ArpNeighborInfo> GetLanNeighbors() => _macByIp.Select(x => new ArpNeighborInfo(x.Key, x.Value, FindAdapter(x.Key))).ToArray();
+        public string GetGatewayAddress(string adapterId) => Gateway;
+        public IReadOnlyList<LearnedDevice> LoadLearnedDevices() => Learned;
+        public void SaveLearnedDevices(IReadOnlyList<LearnedDevice> devices) => Learned = devices;
+        public bool TryStart(string adapterId)
+        {
+            SweepCount++;
+            OnSweep?.Invoke(this);
+            return true;
         }
         public string FindAdapter(string address)
         {

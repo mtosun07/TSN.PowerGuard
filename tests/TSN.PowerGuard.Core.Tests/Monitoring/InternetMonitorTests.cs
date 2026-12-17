@@ -66,7 +66,8 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 env.BssSsids.Add(_primarySsid);
                 env.BssSsids.Add(_backupSsid);
                 env.WorkingProfiles.Add(_backupSsid);
-                env.RunUntil(20);
+                env.RunUntil(30);
+                Assert.IsFalse(env.ConnectCalls.Contains(_primarySsid));
                 Assert.AreEqual(InternetState.BackupOnline, env.Status.State);
                 Assert.IsTrue(env.Status.OnBackupNetwork);
                 Assert.AreEqual("Backup", env.Status.ActiveNetworkName);
@@ -77,6 +78,129 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 Assert.AreEqual(0, env.ConnectCalls.Count);
                 Assert.AreEqual(InternetState.BackupOnline, env.Status.State);
                 Assert.IsTrue(env.Status.OnBackupNetwork);
+            }
+        }
+        [TestMethod]
+        public void Tick_OneOrTwoProbesFail_ReportsNoLossAndDoesNotSwitch()
+        {
+            using (var env = new InternetEnv(CreateSettings(true)))
+            {
+                env.WifiConnected = true;
+                env.ConnectedProfile = _primarySsid;
+                env.BssSsids.Add(_backupSsid);
+                env.ProbeUp.Add(_probe1);
+                env.RunUntil(9);
+                env.ProbeUp.Clear();
+                env.RunUntil(14);
+                Assert.AreEqual(InternetState.Checking, env.Status.State);
+                env.ProbeUp.Add(_probe1);
+                env.RunUntil(60);
+                Assert.AreEqual(InternetState.Online, env.Status.State);
+                Assert.AreEqual(0, env.Events.Count);
+                Assert.AreEqual(0, env.ConnectCalls.Count);
+            }
+        }
+        [TestMethod]
+        public void Tick_InternetReturnsDuringTheScan_StaysOnTheCurrentNetwork()
+        {
+            using (var env = new InternetEnv(CreateSettings(true)))
+            {
+                env.WifiConnected = true;
+                env.ConnectedProfile = _primarySsid;
+                env.BssSsids.Add(_backupSsid);
+                env.OnScan = () => env.ProbeUp.Add(_probe1);
+                env.RunUntil(30);
+                Assert.AreEqual(InternetState.Online, env.Status.State);
+                Assert.AreEqual(0, env.ConnectCalls.Count);
+                Assert.AreEqual(0, env.Count("PG2103"));
+            }
+        }
+        [TestMethod]
+        public void Tick_OnlyTheActiveNetworkIsConfigured_DoesNotReportSwitchingToIt()
+        {
+            var settings = CreateSettings(true);
+            settings.Networks = new[] { new MonitoredNetwork("n1", "Fiber", NetworkTargetKind.Wifi, _primarySsid, null, true) };
+            using (var env = new InternetEnv(settings))
+            {
+                env.WifiConnected = true;
+                env.ConnectedProfile = _primarySsid;
+                env.BssSsids.Add(_primarySsid);
+                env.RunUntil(40);
+                Assert.AreEqual(InternetState.Offline, env.Status.State);
+                CollectionAssert.AreEqual(new[] { "PG2101", "PG2106|Fiber|1" }, env.Events);
+                env.ProbeUp.Add(_probe1);
+                env.RunUntil(60);
+                Assert.AreEqual("PG2102|Fiber", env.Events.Last());
+                Assert.AreEqual(0, env.ConnectCalls.Count);
+            }
+        }
+        [TestMethod]
+        public void Tick_NoOtherNetworkHasInternet_ReturnsToTheOriginalNetworkThatIsNotInTheList()
+        {
+            using (var env = new InternetEnv(CreateSettings(true)))
+            {
+                env.WifiConnected = true;
+                env.ConnectedProfile = "Unlisted";
+                env.BssSsids.Add(_primarySsid);
+                env.BssSsids.Add(_backupSsid);
+                env.RunUntil(40);
+                CollectionAssert.AreEqual(new[] { _primarySsid, _backupSsid, "Unlisted" }, env.ConnectCalls);
+                Assert.AreEqual(1, env.Count("PG2106|Unlisted"));
+            }
+        }
+        [TestMethod]
+        public void Tick_ScanAccessIsDenied_StillTriesTheOtherSavedNetworks()
+        {
+            using (var env = new InternetEnv(CreateSettings(true)))
+            {
+                env.WifiConnected = true;
+                env.ConnectedProfile = _primarySsid;
+                env.ScanOutcome = WifiScanOutcome.AccessDenied;
+                env.WorkingProfiles.Add(_backupSsid);
+                env.RunUntil(40);
+                Assert.AreEqual(InternetState.BackupOnline, env.Status.State);
+            }
+        }
+        [TestMethod]
+        public void Tick_ScanIsDeferredWhileConnecting_WaitsInsteadOfFailingTheRound()
+        {
+            using (var env = new InternetEnv(CreateSettings(true)))
+            {
+                env.WifiConnected = true;
+                env.ConnectedProfile = _primarySsid;
+                env.BssSsids.Add(_backupSsid);
+                env.WorkingProfiles.Add(_backupSsid);
+                env.ScanOutcome = WifiScanOutcome.Deferred;
+                env.RunUntil(12);
+                Assert.AreEqual(0, env.Count("PG2106"));
+                env.ScanOutcome = WifiScanOutcome.Started;
+                env.RunUntil(30);
+                Assert.AreEqual(InternetState.BackupOnline, env.Status.State);
+            }
+        }
+        [TestMethod]
+        public void Tick_CableHasNoInternet_PrefersTheWifiRouteUntilThatWifiDisconnects()
+        {
+            var settings = CreateSettings(true);
+            settings.Networks = new[]
+            {
+                new MonitoredNetwork("n1", "Cable", NetworkTargetKind.Ethernet, null, _ethId, true),
+                new MonitoredNetwork("n2", "Backup", NetworkTargetKind.Wifi, _backupSsid, null, true)
+            };
+            using (var env = new InternetEnv(settings))
+            {
+                env.EthernetMediaConnected = true;
+                env.BssSsids.Add(_backupSsid);
+                env.WorkingAdapters.Add(InternetEnv.WifiId.ToString("B"));
+                env.RunUntil(30);
+                Assert.AreEqual(InternetState.BackupOnline, env.Status.State);
+                Assert.AreEqual("Backup", env.Status.ActiveNetworkName);
+                Assert.AreEqual(InternetEnv.WifiId.ToString("B"), env.PersistedMetric.AdapterId);
+                env.WifiConnected = false;
+                env.BssSsids.Clear();
+                env.RunUntil(60);
+                Assert.IsNull(env.PersistedMetric);
+                Assert.AreEqual("Cable", env.Status.ActiveNetworkName);
             }
         }
         [TestMethod]
@@ -213,6 +337,8 @@ namespace TSN.PowerGuard.Tests.Monitoring
             public string ConnectedProfile { get; set; } = string.Empty;
             public string ConnectedSsid { get; set; } = string.Empty;
             public bool EthernetMediaConnected { get; set; }
+            public WifiScanOutcome ScanOutcome { get; set; } = WifiScanOutcome.Started;
+            public Action OnScan { get; set; }
             public DateTime Now => Start + _elapsed;
             public DateTime UtcNow => StartUtc + _elapsed;
             public TimeSpan Elapsed => _elapsed;
@@ -253,8 +379,12 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 return addresses.Select(x => ProbeUp.Contains(x) || working).ToArray();
             }
             public IReadOnlyList<WifiAdapterState> GetAdapters() => new[] { new WifiAdapterState(WifiId, true, true, WifiConnected, ConnectedProfile, ConnectedSsid, string.Empty) };
-            public WifiScanOutcome StartScan() => WifiScanOutcome.Started;
-            public WifiBssResult GetVisibleNetworks() => new WifiBssResult(BssSsids.Select((s, i) => new WifiBssEntry(WifiId, s, "AA:BB:CC:DD:EE:0" + i, -50, 2412000, UtcNow.AddSeconds(1))).ToArray(), false);
+            public WifiScanOutcome StartScan()
+            {
+                OnScan?.Invoke();
+                return ScanOutcome;
+            }
+            public WifiBssResult GetVisibleNetworks() => new WifiBssResult(BssSsids.Select((s, i) => new WifiBssEntry(WifiId, s, "AA:BB:CC:DD:EE:0" + i, -50, 2412000, UtcNow.AddSeconds(1))).ToArray(), ScanOutcome == WifiScanOutcome.AccessDenied);
             public bool SetSoftwareRadio(Guid interfaceId, bool turnOn) => false;
             public bool Connect(string profile)
             {
@@ -265,7 +395,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 return true;
             }
             public string GetProfileSsid(string profile) => profile ?? string.Empty;
-            public string FindAdapter(string address) => PersistedMetric != null ? PersistedMetric.AdapterId : WifiConnected ? WifiId.ToString("B") : EthernetMediaConnected ? _ethId : null;
+            public string FindAdapter(string address) => PersistedMetric != null ? PersistedMetric.AdapterId : EthernetMediaConnected && WorkingAdapters.Contains(WifiId.ToString("B")) ? _ethId : WifiConnected ? WifiId.ToString("B") : EthernetMediaConnected ? _ethId : null;
             public bool IsUsable(string adapterId) => true;
             public bool IsAddressOnAdapterSubnet(string address, string adapterId) => false;
             public IReadOnlyList<PhysicalAdapterInfo> GetPhysicalAdapters() => new[] { new PhysicalAdapterInfo(WifiId.ToString("B"), "Wi-Fi", PhysicalAdapterKind.Wifi, true, WifiConnected), new PhysicalAdapterInfo(_ethId, "Ethernet", PhysicalAdapterKind.Ethernet, true, EthernetMediaConnected) };
@@ -282,6 +412,8 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 PersistedMetric = null;
                 return true;
             }
+            public IReadOnlyList<ArpNeighborInfo> GetLanNeighbors() => Array.Empty<ArpNeighborInfo>();
+            public string GetGatewayAddress(string adapterId) => null;
             public void Write(string eventId, params object[] values) => Events.Add(string.Join("|", new[] { eventId }.Concat(values.Select(x => Convert.ToString(x, CultureInfo.InvariantCulture)))));
             public MetricOverrideRecord LoadMetricOverride() => PersistedMetric;
             public void SaveMetricOverride(MetricOverrideRecord record) => PersistedMetric = record;

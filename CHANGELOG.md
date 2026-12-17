@@ -2,6 +2,31 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-17
+
+### Added
+
+- Home network recognition: a network reply counts as a sign of mains power only while the computer is on the home network. On an unknown network, protection waits until a watched device responds (`PG2010`), and the user is asked once which device broadcasts that network.
+- Device identity by hardware (MAC) address, learned by the service and kept in `devices.json`. A device that receives a new IP address is found again on the local network and its address is updated (`PG2008`); another device answering at a watched address is not counted as a sign of mains power (`PG2009`).
+- Device names from Windows, the modem's DNS, mDNS and UPnP. Devices that do not announce a name are shown with their IP and MAC address.
+- Several Wi-Fi broadcasts per device (for example the 2.4 GHz and 5 GHz networks of one modem).
+- **About** tab: application and service versions, developer, source code, license, terms of use, privacy statement, problem report link, folder of settings and logs, and details to copy into a problem report. The update check moved here from **Settings**.
+- Terms of use in English and Turkish (`TERMS.md`, `TERMS.tr.md`), shown for acceptance by the setup and installed with the program. A privacy statement in the terms, the README, the **About** tab and the first step of the setup wizard.
+- A question about unsaved changes when leaving a tab, closing the window or exiting from the notification area.
+- Clear warnings that a modem or repeater on the UPS, or a battery-powered device, hides an outage.
+
+### Changed
+
+- The setup wizard and **Add device** share one device picker; running the wizard again adds devices instead of replacing the existing ones.
+- **My Networks** lists only the Wi-Fi networks saved in Windows, and says so.
+- `PG2007` is written only after the second check in a row without a power signal; the outage still counts from the first.
+- A Wi-Fi scan that Windows postpones no longer counts as a missing signal (at most 15 seconds in a row).
+- The internet watcher reports a lost connection after three failed checks 3 seconds apart, checks the active network once more before switching, and returns to the starting network when no other network has internet access.
+- Setup waits up to 30 seconds for the service to stop and stops without changes if it does not.
+
+### Fixed
+
+- Turning off Wi-Fi while an unrelated network cable was plugged in, or disconnecting from Wi-Fi by hand while Wi-Fi stayed on, could raise a false outage warning.
 ## [2.0.0] - 2026-12-16
 
 ### Added
@@ -40,5 +65,6 @@ First public release.
 - English and Turkish user interface with separate language files.
 - Setup program in English and Turkish for Windows 7 SP1, Windows 8.1, Windows 10 and Windows 11.
 
+[2.1.0]: ../../releases/tag/v2.1.0
 [2.0.0]: ../../releases/tag/v2.0.0
 [1.0.0]: ../../releases/tag/v1.0.0

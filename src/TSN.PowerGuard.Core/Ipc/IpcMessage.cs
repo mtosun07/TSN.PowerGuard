@@ -28,7 +28,9 @@ namespace TSN.PowerGuard.Ipc
         private const string _typeKey = "type";
         private const string _minutesKey = "minutes";
         private const string _answerKey = "answer";
+        private const string _deviceIdKey = "deviceId";
         private const string _settingsKey = "settings";
+        private const string _serviceVersionKey = "serviceVersion";
         private const string _statusKey = "status";
         private const string _savedKey = "saved";
         private const string _errorsKey = "errors";
@@ -48,12 +50,16 @@ namespace TSN.PowerGuard.Ipc
         public int Version => _version;
         /// <summary>Gets the type of the message; see <see cref="IpcMessageTypes"/>.</summary>
         public string Type => _type;
+        /// <summary>Gets the identifier of the device the message is about, or an empty string.</summary>
+        public string DeviceId => _json[_deviceIdKey]?.ToText() ?? string.Empty;
         /// <summary>Gets a value indicating whether the settings were saved, for a message of the type <see cref="IpcMessageTypes.SaveResult"/>.</summary>
         public bool IsSaved => _json[_savedKey] != null && _json[_savedKey].TryGetBoolean(out var saved) && saved;
         /// <summary>Gets the reasons why the settings were not saved, for a message of the type <see cref="IpcMessageTypes.SaveResult"/>.</summary>
         public IReadOnlyList<LocalizedText> Errors => ToTexts(_json[_errorsKey]);
         /// <summary>Gets the remarks about the saved settings, for a message of the type <see cref="IpcMessageTypes.SaveResult"/>.</summary>
         public IReadOnlyList<LocalizedText> Notes => ToTexts(_json[_notesKey]);
+        /// <summary>Gets the version of the service, for a message of the type <see cref="IpcMessageTypes.Settings"/>, or an empty string if the service did not send it.</summary>
+        public string ServiceVersion => _json[_serviceVersionKey] != null && _json[_serviceVersionKey].IsString ? _json[_serviceVersionKey].ToText() : string.Empty;
 
 
 
@@ -130,16 +136,21 @@ namespace TSN.PowerGuard.Ipc
         /// <summary>Creates the message that reports that a user closed the small warning window.</summary>
         /// <returns>The message.</returns>
         public static IpcMessage SmallWindowClosed() => Create(IpcMessageTypes.SmallWindowClosed);
+        /// <summary>Creates a message that accepts whatever answers at the address of a device as that device.</summary>
+        /// <param name="deviceId">The identifier of the device.</param>
+        /// <returns>The message.</returns>
+        public static IpcMessage TrustDevice(string deviceId) => Create(IpcMessageTypes.TrustDevice, new KeyValuePair<string, JsonValue>(_deviceIdKey, JsonValue.FromString(deviceId ?? string.Empty)));
         /// <summary>Creates a request to validate and save settings.</summary>
         /// <param name="settings">The settings.</param>
         /// <returns>The message.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="settings"/> is <see langword="null"/>.</exception>
         public static IpcMessage SaveSettings(PowerGuardSettings settings) => Create(IpcMessageTypes.SaveSettings, new KeyValuePair<string, JsonValue>(_settingsKey, (settings ?? throw new ArgumentNullException(nameof(settings))).ToJson()));
-        /// <summary>Creates the message that carries the settings in effect.</summary>
+        /// <summary>Creates the message that carries the settings in effect and the version of the service.</summary>
         /// <param name="settings">The settings.</param>
+        /// <param name="serviceVersion">The version of the service, such as <c>2.1.0</c>.</param>
         /// <returns>The message.</returns>
-        /// <exception cref="ArgumentNullException"><paramref name="settings"/> is <see langword="null"/>.</exception>
-        public static IpcMessage Settings(PowerGuardSettings settings) => Create(IpcMessageTypes.Settings, new KeyValuePair<string, JsonValue>(_settingsKey, (settings ?? throw new ArgumentNullException(nameof(settings))).ToJson()));
+        /// <exception cref="ArgumentNullException"><paramref name="settings"/> or <paramref name="serviceVersion"/> is <see langword="null"/>.</exception>
+        public static IpcMessage Settings(PowerGuardSettings settings, string serviceVersion) => Create(IpcMessageTypes.Settings, new KeyValuePair<string, JsonValue>(_settingsKey, (settings ?? throw new ArgumentNullException(nameof(settings))).ToJson()), new KeyValuePair<string, JsonValue>(_serviceVersionKey, JsonValue.FromString(serviceVersion ?? throw new ArgumentNullException(nameof(serviceVersion)))));
         /// <summary>Creates the message that carries the status of the watcher.</summary>
         /// <param name="status">The status.</param>
         /// <returns>The message.</returns>

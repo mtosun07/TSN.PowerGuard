@@ -8,64 +8,71 @@
         Style="{StaticResource WindowStyle}"
         WindowStartupLocation="CenterOwner"
         Width="760"
-        Height="540"
-        MinWidth="600"
+        Height="600"
+        MinWidth="520"
         MinHeight="420">
+    <Window.Resources>
+        <DataTemplate x:Key="NetworkRow">
+            <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="4,6">
+                <CheckBox IsChecked="{Binding IsSelected}" IsEnabled="{Binding CanSelect}" ContentTemplate="{x:Null}" AutomationProperties.Name="{Binding Name}">
+                    <StackPanel Margin="4,0,0,0">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Detail}" Style="{StaticResource HelpText}" />
+                    </StackPanel>
+                </CheckBox>
+            </Border>
+        </DataTemplate>
+    </Window.Resources>
     <DockPanel Margin="20">
         <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,12,0,0">
             <DockPanel>
+                <TextBlock x:Name="_errorText" DockPanel.Dock="Top" Foreground="{StaticResource AlertBrush}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed" />
                 <Button x:Name="_skipButton" DockPanel.Dock="Left" Content="{l:Text wizard.skipBtn}" Click="OnSkipClick" />
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
                     <Button x:Name="_backButton" Content="{l:Text wizard.backBtn}" Click="OnBackClick" Margin="0,0,8,0" Visibility="Collapsed" />
                     <Button x:Name="_nextButton" Style="{StaticResource AccentButton}" Content="{l:Text wizard.nextBtn}" Click="OnNextClick" MinWidth="100" />
                     <Button x:Name="_finishButton" Style="{StaticResource AccentButton}" Content="{l:Text wizard.finishBtn}" Click="OnFinishClick" MinWidth="140" Visibility="Collapsed" />
                 </StackPanel>
-                <TextBlock x:Name="_errorText" Foreground="{StaticResource AlertBrush}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,0" />
             </DockPanel>
         </Border>
 
         <Grid>
-            <StackPanel x:Name="_step1Panel">
-                <TextBlock Style="{StaticResource SectionTitle}" Text="{l:Text wizard.step1Title}" />
-                <TextBlock Style="{StaticResource HelpText}" Text="{l:Text wizard.step1Help}" Margin="0,0,0,8" />
-                <Border Background="{StaticResource HeaderBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="10,8" Margin="0,0,0,10">
-                    <TextBlock TextWrapping="Wrap" Foreground="{StaticResource AttentionBrush}" Text="{l:Text devices.permanentNote}" />
-                </Border>
-                <DataGrid x:Name="_deviceChoicesGrid" MaxHeight="260" CanUserAddRows="False" IsReadOnly="False" VerticalScrollBarVisibility="Auto">
-                    <DataGrid.Columns>
-                        <DataGridCheckBoxColumn Header="{l:Text wizard.colInclude}" Binding="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" Width="SizeToHeader" />
-                        <DataGridTextColumn Header="{l:Text wizard.colItem}" Binding="{Binding Name}" IsReadOnly="True" Width="*" />
-                        <DataGridTextColumn Header="{l:Text wizard.colDetail}" Binding="{Binding Detail}" IsReadOnly="True" Width="2*" />
-                    </DataGrid.Columns>
-                </DataGrid>
-            </StackPanel>
+            <ScrollViewer x:Name="_step1Panel" VerticalScrollBarVisibility="Auto" Focusable="False">
+                <StackPanel Margin="0,0,8,0">
+                    <TextBlock Style="{StaticResource SectionTitle}" Text="{l:Text wizard.step1Title}" TextWrapping="Wrap" />
+                    <TextBlock Style="{StaticResource HelpText}" Text="{l:Text wizard.step1Help}" Margin="0,0,0,4" />
+                    <TextBlock Style="{StaticResource HelpText}" Text="{l:Text wizard.privacyNote}" Margin="0,0,0,8" />
+                    <Border Background="{StaticResource HeaderBrush}" CornerRadius="4" Padding="10,8" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource AttentionBrush}" Text="{l:Text devices.permanentNote}" />
+                            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource AttentionBrush}" Text="{l:Text devices.upsNote}" Margin="0,6,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <ContentControl x:Name="_pickerHost" Focusable="False" />
+                </StackPanel>
+            </ScrollViewer>
 
             <ScrollViewer x:Name="_step2Panel" VerticalScrollBarVisibility="Auto" Visibility="Collapsed" Focusable="False">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource SectionTitle}" Text="{l:Text wizard.step2Title}" />
+                <StackPanel Margin="0,0,8,0">
+                    <TextBlock Style="{StaticResource SectionTitle}" Text="{l:Text wizard.step2Title}" TextWrapping="Wrap" />
                     <TextBlock Style="{StaticResource HelpText}" Text="{l:Text wizard.step2Help}" Margin="0,0,0,10" />
-                    <DataGrid x:Name="_networkChoicesGrid" MaxHeight="170" CanUserAddRows="False" IsReadOnly="False" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10">
-                        <DataGrid.Columns>
-                            <DataGridCheckBoxColumn Header="{l:Text wizard.colInclude}" Binding="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" Width="SizeToHeader" />
-                            <DataGridTextColumn Header="{l:Text wizard.colItem}" Binding="{Binding Name}" IsReadOnly="True" Width="*" />
-                            <DataGridTextColumn Header="{l:Text wizard.colDetail}" Binding="{Binding Detail}" IsReadOnly="True" Width="2*" />
-                        </DataGrid.Columns>
-                    </DataGrid>
-                    <RadioButton x:Name="_wizardNotifyRadio" Content="{l:Text networks.behaviorNotify}" IsChecked="True" Margin="0,2,0,4" />
-                    <RadioButton x:Name="_wizardSwitchRadio" Content="{l:Text networks.behaviorSwitch}" Margin="0,2,0,10" />
-                    <WrapPanel VerticalAlignment="Center" Margin="0,4,0,8">
-                        <TextBlock Text="{l:Text settings.upsMinutesLabel}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                        <TextBox x:Name="_wizardUpsMinutes" Width="64" MaxLength="4" Text="5" Margin="0,0,20,0" />
-                    </WrapPanel>
-                    <RadioButton x:Name="_wizardFastRadio" Content="{l:Text settings.presetFast}" Margin="0,2,0,4" />
-                    <RadioButton x:Name="_wizardBalancedRadio" Content="{l:Text settings.presetBalanced}" IsChecked="True" Margin="0,2,0,4" />
-                    <RadioButton x:Name="_wizardCautiousRadio" Content="{l:Text settings.presetCautious}" Margin="0,2,0,0" />
+                    <TextBlock Text="{l:Text settings.upsMinutesLabel}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <TextBox x:Name="_wizardUpsMinutes" Width="64" MaxLength="4" HorizontalAlignment="Left" Margin="0,0,0,10" />
+                    <RadioButton x:Name="_wizardFastRadio" Content="{l:Text settings.presetFast}" GroupName="Preset" Margin="0,2,0,4" />
+                    <RadioButton x:Name="_wizardBalancedRadio" Content="{l:Text settings.presetBalanced}" GroupName="Preset" IsChecked="True" Margin="0,2,0,4" />
+                    <RadioButton x:Name="_wizardCautiousRadio" Content="{l:Text settings.presetCautious}" GroupName="Preset" Margin="0,2,0,14" />
+                    <TextBlock Text="{l:Text networks.behaviorTitle}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <RadioButton x:Name="_wizardNotifyRadio" Content="{l:Text networks.behaviorNotify}" GroupName="Behavior" IsChecked="True" Margin="0,2,0,4" />
+                    <RadioButton x:Name="_wizardSwitchRadio" Content="{l:Text networks.behaviorSwitch}" GroupName="Behavior" Margin="0,2,0,10" />
+                    <TextBlock Text="{l:Text wizard.networksLabel}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    <TextBlock Style="{StaticResource HelpText}" Text="{l:Text networks.savedOnly}" Margin="0,0,0,4" />
+                    <ItemsControl x:Name="_networkList" ItemTemplate="{StaticResource NetworkRow}" Focusable="False" />
                 </StackPanel>
             </ScrollViewer>
 
             <DockPanel x:Name="_step3Panel" Visibility="Collapsed">
                 <StackPanel DockPanel.Dock="Top">
-                    <TextBlock Style="{StaticResource SectionTitle}" Text="{l:Text wizard.step3Title}" />
+                    <TextBlock Style="{StaticResource SectionTitle}" Text="{l:Text wizard.step3Title}" TextWrapping="Wrap" />
                     <TextBlock Style="{StaticResource HelpText}" Text="{l:Text wizard.step3Help}" Margin="0,0,0,10" />
                     <WrapPanel Margin="0,0,0,10">
                         <Button x:Name="_testNowButton" Style="{StaticResource AccentButton}" Content="{l:Text wizard.testNowBtn}" Click="OnTestNowClick" />
@@ -73,9 +80,9 @@
                 </StackPanel>
                 <DataGrid x:Name="_verifyGrid" IsReadOnly="True" VerticalScrollBarVisibility="Auto">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="{l:Text wizard.colItem}" Binding="{Binding Name}" Width="*" />
-                        <DataGridTextColumn Header="{l:Text wizard.colDetail}" Binding="{Binding Detail}" Width="*" />
-                        <DataGridTextColumn Header="{l:Text wizard.colResult}" Binding="{Binding Result}" Width="*" />
+                        <DataGridTextColumn Header="{l:Text wizard.colItem}" Binding="{Binding Name}" Width="*" ElementStyle="{StaticResource WrappedCell}" />
+                        <DataGridTextColumn Header="{l:Text wizard.colDetail}" Binding="{Binding Detail}" Width="*" ElementStyle="{StaticResource WrappedCell}" />
+                        <DataGridTextColumn Header="{l:Text wizard.colResult}" Binding="{Binding Result}" Width="*" ElementStyle="{StaticResource WrappedCell}" />
                     </DataGrid.Columns>
                 </DataGrid>
             </DockPanel>

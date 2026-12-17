@@ -1,0 +1,80 @@
+﻿<UserControl x:Class="TSN.PowerGuard.Views.AboutView"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:TSN.PowerGuard">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+        <StackPanel Margin="20">
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource SectionTitle}" Text="{l:Text app.name}" />
+                    <TextBlock Style="{StaticResource HelpText}" Text="{l:Text about.tagline}" Margin="0,0,0,12" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource HelpText}" Text="{l:Text about.appVersion}" Margin="0,0,18,6" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" x:Name="_appVersionText" TextWrapping="Wrap" Margin="0,0,0,6" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource HelpText}" Text="{l:Text about.serviceVersion}" Margin="0,0,18,6" />
+                        <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,0,6">
+                            <TextBlock x:Name="_serviceVersionText" TextWrapping="Wrap" />
+                            <TextBlock x:Name="_serviceMismatchText" Text="{l:Text about.serviceMismatch}" Foreground="{StaticResource AttentionBrush}" TextWrapping="Wrap" Margin="0,2,0,0" Visibility="Collapsed" />
+                        </StackPanel>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource HelpText}" Text="{l:Text about.developer}" Margin="0,0,18,6" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,0,6"><Run x:Name="_developerRun" /><Run Text=" · " /><Hyperlink NavigateUri="https://github.com/mtosun07" RequestNavigate="OnLinkNavigate">github.com/mtosun07</Hyperlink></TextBlock>
+                        <TextBlock Grid.Row="3" Grid.Column="0" Style="{StaticResource HelpText}" Text="{l:Text about.source}" Margin="0,0,18,6" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" TextWrapping="Wrap" Margin="0,0,0,6"><Hyperlink NavigateUri="https://github.com/mtosun07/TSN.PowerGuard" RequestNavigate="OnLinkNavigate">github.com/mtosun07/TSN.PowerGuard</Hyperlink></TextBlock>
+                        <TextBlock Grid.Row="4" Grid.Column="0" Style="{StaticResource HelpText}" Text="{l:Text about.license}" Margin="0,0,18,0" />
+                        <TextBlock Grid.Row="4" Grid.Column="1" x:Name="_licenseText" TextWrapping="Wrap" />
+                    </Grid>
+                    <WrapPanel Margin="0,10,0,0">
+                        <Button Content="{l:Text about.termsBtn}" Click="OnTermsClick" Margin="0,4,8,0" />
+                        <Button Content="{l:Text about.licenseBtn}" Click="OnLicenseClick" Margin="0,4,8,0" />
+                        <Button Content="{l:Text about.issuesBtn}" Click="OnIssuesClick" Margin="0,4,0,0" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource SectionTitle}" Text="{l:Text about.privacyTitle}" />
+                    <TextBlock Text="{l:Text about.privacyText}" TextWrapping="Wrap" />
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button Content="{l:Text about.privacyDetails}" Click="OnTermsClick" Margin="0,4,0,0" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource SectionTitle}" Text="{l:Text settings.updatesLabel}" />
+                    <WrapPanel VerticalAlignment="Center">
+                        <Button x:Name="_checkUpdatesButton" Content="{l:Text settings.checkUpdatesBtn}" Click="OnCheckUpdatesClick" Margin="0,4,8,4" />
+                        <Button x:Name="_installUpdateButton" Style="{StaticResource AccentButton}" Click="OnInstallUpdateClick" Margin="0,4,8,4" Visibility="Collapsed" />
+                        <Button x:Name="_releasePageButton" Content="{l:Text settings.viewReleaseLink}" Click="OnOpenReleasePageClick" Margin="0,4,0,4" Visibility="Collapsed" />
+                    </WrapPanel>
+                    <TextBlock x:Name="_updateStatusText" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                    <WrapPanel>
+                        <Button Content="{l:Text about.openDataFolder}" Click="OnOpenDataFolderClick" Margin="0,4,8,4" />
+                        <Button Content="{l:Text about.copyInfo}" Click="OnCopyInfoClick" Margin="0,4,0,4" />
+                    </WrapPanel>
+                    <TextBlock Style="{StaticResource HelpText}" Text="{l:Text about.copyInfoHelp}" Margin="0,4,0,0" />
+                    <TextBlock x:Name="_copyStatusText" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

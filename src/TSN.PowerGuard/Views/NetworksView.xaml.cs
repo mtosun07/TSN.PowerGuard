@@ -19,7 +19,7 @@ namespace TSN.PowerGuard.Views
     /// <summary>
     /// The My Networks tab: configures priority-ordered Wi-Fi profiles and wired connections for the internet watcher.
     /// </summary>
-    internal sealed partial class NetworksView : UserControl
+    internal sealed partial class NetworksView : UserControl, IEditorView
     {
         public NetworksView(AppSession session)
         {
@@ -27,7 +27,6 @@ namespace TSN.PowerGuard.Views
             _session = session;
             _rows = new ObservableCollection<NetworkRow>();
             _grid.ItemsSource = _rows;
-            RefreshAvailable();
             LoadFromSettings(session.Settings);
             _session.StatusChanged += OnStatusChanged;
             _session.SettingsChanged += OnSettingsChanged;
@@ -46,6 +45,9 @@ namespace TSN.PowerGuard.Views
         private bool _dirty;
         private bool _awaitingSave;
 
+        /// <inheritdoc/>
+        public bool HasUnsavedChanges => _dirty && !_awaitingSave;
+
 
 
         private void RefreshAvailable()
@@ -56,9 +58,10 @@ namespace TSN.PowerGuard.Views
                 options.Add(new AvailableNetwork(translator["networks.kindWifi"] + ": " + profile, profile, NetworkTargetKind.Wifi, profile, string.Empty));
             foreach (var adapter in new NetworkAdapters().GetPhysicalAdapters().Where(x => x.Kind == PhysicalAdapterKind.Ethernet))
                 options.Add(new AvailableNetwork(translator["networks.kindEthernet"] + ": " + adapter.Name, adapter.Name, NetworkTargetKind.Ethernet, string.Empty, adapter.AdapterId));
+            options.RemoveAll(x => _rows.Any(y => y.IsSameTarget(x.Kind, x.WifiProfile, x.AdapterId)));
             _availableCombo.ItemsSource = options;
-            if (options.Count > 0)
-                _availableCombo.SelectedIndex = 0;
+            _availableCombo.SelectedIndex = options.Count > 0 ? 0 : -1;
+            _addButton.IsEnabled = options.Count > 0;
         }
         private void LoadFromSettings(PowerGuardSettings settings)
         {
@@ -72,6 +75,7 @@ namespace TSN.PowerGuard.Views
                     _rows.Add(CreateRow(network));
                 RenumberRows();
                 RefreshRowStates();
+                RefreshAvailable();
                 _dirty = false;
             }
             finally
@@ -130,6 +134,7 @@ namespace TSN.PowerGuard.Views
             var row = CreateRow(new MonitoredNetwork(null, choice.Name, choice.Kind, choice.WifiProfile, choice.AdapterId, true));
             _rows.Add(row);
             RenumberRows();
+            RefreshAvailable();
             _grid.SelectedItem = row;
             _dirty = true;
         }
@@ -154,6 +159,7 @@ namespace TSN.PowerGuard.Views
             row.PropertyChanged -= OnRowEdited;
             _rows.Remove(row);
             RenumberRows();
+            RefreshAvailable();
             _dirty = true;
         }
         private async void OnTestInternetClick(object sender, RoutedEventArgs e)
@@ -189,25 +195,13 @@ namespace TSN.PowerGuard.Views
                 _testButton.IsEnabled = true;
             }
         }
-        private void OnSaveClick(object sender, RoutedEventArgs e)
+        private void OnGridMouseWheel(object sender, MouseWheelEventArgs e)
         {
-            var copy = PowerGuardSettings.FromJson(_session.Settings.ToJson());
-            copy.InternetSwitchEnabled = _switchRadio.IsChecked == true;
-            copy.Networks = _rows.Select(x => x.ToModel()).ToArray();
-            _awaitingSave = true;
-            _saveButton.IsEnabled = false;
-            if (!_session.Send(IpcMessage.SaveSettings(copy)))
-            {
-                _awaitingSave = false;
-                _saveButton.IsEnabled = true;
-                ShowSaveMessage(_session.Translator["status.noService"], _alarmBrush);
-            }
+            e.Handled = true;
+            _page.ScrollToVerticalOffset(_page.VerticalOffset - e.Delta);
         }
-        private void OnReloadClick(object sender, RoutedEventArgs e)
-        {
-            LoadFromSettings(_session.Settings);
-            _saveMessage.Visibility = Visibility.Collapsed;
-        }
+        private void OnSaveClick(object sender, RoutedEventArgs e) => Save();
+        private void OnReloadClick(object sender, RoutedEventArgs e) => Discard();
         private void OnStatusChanged(object sender, EventArgs e) => RefreshRowStates();
         private void OnSettingsChanged(object sender, EventArgs e)
         {
@@ -244,6 +238,27 @@ namespace TSN.PowerGuard.Views
                 row.IsSelected = true;
         }
 
+        /// <inheritdoc/>
+        public bool Save()
+        {
+            var copy = PowerGuardSettings.FromJson(_session.Settings.ToJson());
+            copy.InternetSwitchEnabled = _switchRadio.IsChecked == true;
+            copy.Networks = _rows.Select(x => x.ToModel()).ToArray();
+            _awaitingSave = true;
+            _saveButton.IsEnabled = false;
+            if (_session.Send(IpcMessage.SaveSettings(copy)))
+                return true;
+            _awaitingSave = false;
+            _saveButton.IsEnabled = true;
+            ShowSaveMessage(_session.Translator["status.noService"], _alarmBrush);
+            return false;
+        }
+        /// <inheritdoc/>
+        public void Discard()
+        {
+            LoadFromSettings(_session.Settings);
+            _saveMessage.Visibility = Visibility.Collapsed;
+        }
         public void Detach()
         {
             _session.StatusChanged -= OnStatusChanged;
@@ -343,6 +358,7 @@ namespace TSN.PowerGuard.Views
 
 
 
+            public bool IsSameTarget(NetworkTargetKind kind, string wifiProfile, string adapterId) => _kind == kind && string.Equals(kind == NetworkTargetKind.Wifi ? _wifiProfile : _adapterId, kind == NetworkTargetKind.Wifi ? wifiProfile : adapterId, StringComparison.OrdinalIgnoreCase);
             public MonitoredNetwork ToModel() => new MonitoredNetwork(_id, _name, _kind, _wifiProfile, _adapterId, _enabled);
         }
     }

@@ -13,7 +13,9 @@ namespace TSN.PowerGuard.Monitoring
         /// <summary>No Wi-Fi adapter with its radio turned on is available.</summary>
         NoUsableAdapter = 2,
         /// <summary>The operating system denied Wi-Fi scan access (for example Windows location permission is off).</summary>
-        AccessDenied = 3
+        AccessDenied = 3,
+        /// <summary>The scan was put off because a connection is being established. It says nothing about which networks are visible.</summary>
+        Deferred = 4
     }
 
     /// <summary>The result of reading visible Wi-Fi networks.</summary>

@@ -12,16 +12,10 @@
         <Grid>
             <DataGrid x:Name="_grid" IsReadOnly="True" VerticalScrollBarVisibility="Auto">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="{l:Text log.columnLevel}" Binding="{Binding LevelSymbol}" Width="Auto" />
-                    <DataGridTextColumn Header="{l:Text log.columnTime}" Binding="{Binding Time}" Width="Auto" />
-                    <DataGridTextColumn Header="{l:Text log.columnId}" Binding="{Binding Id}" Width="Auto" />
-                    <DataGridTextColumn Header="{l:Text log.columnText}" Binding="{Binding Text}" Width="*">
-                        <DataGridTextColumn.ElementStyle>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="TextWrapping" Value="Wrap" />
-                            </Style>
-                        </DataGridTextColumn.ElementStyle>
-                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="{l:Text log.columnLevel}" Binding="{Binding LevelSymbol}" Width="Auto" MinWidth="50" />
+                    <DataGridTextColumn Header="{l:Text log.columnTime}" Binding="{Binding Time}" Width="Auto" MinWidth="130" />
+                    <DataGridTextColumn Header="{l:Text log.columnId}" Binding="{Binding Id}" Width="Auto" MinWidth="60" />
+                    <DataGridTextColumn Header="{l:Text log.columnText}" Binding="{Binding Text}" Width="*" MinWidth="200" ElementStyle="{StaticResource WrappedCell}" />
                 </DataGrid.Columns>
             </DataGrid>
             <TextBlock x:Name="_empty" Text="{l:Text log.empty}" Style="{StaticResource HelpText}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />

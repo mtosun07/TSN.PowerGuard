@@ -1,42 +1,33 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.ComponentModel;
-using System.Diagnostics;
 using System.Globalization;
-using System.IO;
 using System.Linq;
-using System.Net.Http;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using TSN.PowerGuard.Configuration;
 using TSN.PowerGuard.Ipc;
 using TSN.PowerGuard.Localization;
-using TSN.PowerGuard.Monitoring;
-using TSN.PowerGuard.Updates;
 
 namespace TSN.PowerGuard.Views
 {
     /// <summary>
-    /// The Settings tab: UPS runtime in minutes, timing presets with non-blocking warnings, general options, manually
-    /// triggered SHA-256 verified GitHub updates, and collapsible advanced parameters.
+    /// The Settings tab: UPS runtime in minutes, timing presets with non-blocking warnings, general options and
+    /// collapsible advanced parameters.
     /// </summary>
-    internal sealed partial class SettingsView : UserControl, IDisposable
+    internal sealed partial class SettingsView : UserControl, IEditorView, IDisposable
     {
         public SettingsView(AppSession session, Action openWizard)
         {
             InitializeComponent();
             _session = session;
             _openWizard = openWizard;
-            _updates = new UpdateService();
             _advancedEditors = new Dictionary<string, FrameworkElement>(StringComparer.Ordinal);
             InitializeGeneralControls();
             BuildAdvancedEditors();
             Show(session.Settings);
             _session.SettingsChanged += OnSettingsChanged;
-            _session.StatusChanged += OnStatusChanged;
             _session.SaveCompleted += OnSaveCompleted;
         }
 
@@ -68,16 +59,12 @@ namespace TSN.PowerGuard.Views
             nameof(PowerGuardSettings.BeepEnabled)
         };
         private static readonly char[] _probeSeparators = { ',', ';', ' ' };
-        private static readonly Thickness _labelMargin = new Thickness(0D, 6D, 18D, 6D);
-        private static readonly Thickness _editorMargin = new Thickness(0D, 4D, 18D, 4D);
-        private static readonly Thickness _helpMargin = new Thickness(0D, 6D, 0D, 6D);
+        private static readonly Thickness _editorMargin = new Thickness(18D, 0D, 0D, 0D);
+        private static readonly Thickness _rowMargin = new Thickness(0D, 0D, 0D, 12D);
 
         private readonly AppSession _session;
         private readonly Action _openWizard;
-        private readonly UpdateService _updates;
         private readonly Dictionary<string, FrameworkElement> _advancedEditors;
-        private CancellationTokenSource _updateCancellation;
-        private ReleaseAssetInfo _pendingRelease;
         private string _languageBeforeSave;
         private bool _updating;
         private bool _dirty;
@@ -85,6 +72,10 @@ namespace TSN.PowerGuard.Views
         private int _customOutageSeconds;
         private int _customWarningSeconds;
         private int _recommendedFullCheckSeconds;
+        private string _shownValues = string.Empty;
+
+        /// <inheritdoc/>
+        public bool HasUnsavedChanges => !_awaitingSave && (_dirty || !string.Equals(_shownValues, GetEditorValues(), StringComparison.Ordinal));
 
 
 
@@ -98,24 +89,21 @@ namespace TSN.PowerGuard.Views
         private void BuildAdvancedEditors()
         {
             var translator = _session.Translator;
-            var definitions = SettingCatalog.All.Where(x => !_primaryKeys.Contains(x.Key)).ToArray();
-            for (var row = 0; row < definitions.Length; row++)
+            foreach (var definition in SettingCatalog.All.Where(x => !_primaryKeys.Contains(x.Key)))
             {
-                _advancedGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                var definition = definitions[row];
-                var label = new TextBlock { Text = translator[string.Format(CultureInfo.InvariantCulture, _labelKey, definition.Key)], VerticalAlignment = VerticalAlignment.Center, Margin = _labelMargin };
-                FrameworkElement editor = definition.Kind == SettingKind.Toggle ? (FrameworkElement)new CheckBox { VerticalAlignment = VerticalAlignment.Center } : new TextBox { Width = _numberWidth, HorizontalAlignment = HorizontalAlignment.Left, MaxLength = 10 };
-                var help = new TextBlock { Text = translator[string.Format(CultureInfo.InvariantCulture, _helpKey, definition.Key)], Style = (Style)FindResource(_helpStyle), VerticalAlignment = VerticalAlignment.Center, Margin = _helpMargin };
+                var label = translator[string.Format(CultureInfo.InvariantCulture, _labelKey, definition.Key)];
+                var editor = definition.Kind == SettingKind.Toggle ? (FrameworkElement)new CheckBox() : new TextBox { Width = _numberWidth, MaxLength = 10 };
+                editor.VerticalAlignment = VerticalAlignment.Top;
                 editor.Margin = _editorMargin;
-                Grid.SetRow(label, row);
-                Grid.SetRow(editor, row);
-                Grid.SetRow(help, row);
-                Grid.SetColumn(label, 0);
-                Grid.SetColumn(editor, 1);
-                Grid.SetColumn(help, 2);
-                _advancedGrid.Children.Add(label);
-                _advancedGrid.Children.Add(editor);
-                _advancedGrid.Children.Add(help);
+                AutomationProperties.SetName(editor, label);
+                DockPanel.SetDock(editor, Dock.Right);
+                var texts = new StackPanel();
+                texts.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap });
+                texts.Children.Add(new TextBlock { Text = translator[string.Format(CultureInfo.InvariantCulture, _helpKey, definition.Key)], Style = (Style)FindResource(_helpStyle) });
+                var row = new DockPanel { Margin = _rowMargin };
+                row.Children.Add(editor);
+                row.Children.Add(texts);
+                _advancedPanel.Children.Add(row);
                 _advancedEditors.Add(definition.Key, editor);
             }
         }
@@ -140,6 +128,7 @@ namespace TSN.PowerGuard.Views
                 foreach (var definition in SettingCatalog.All.Where(x => !_primaryKeys.Contains(x.Key)))
                     WriteEditor(_advancedEditors[definition.Key], definition, settings);
                 _dirty = false;
+                _shownValues = GetEditorValues();
                 UpdateDynamicWarnings();
             }
             finally
@@ -147,9 +136,10 @@ namespace TSN.PowerGuard.Views
                 _updating = false;
             }
         }
-        private PowerGuardSettings CollectSettings()
+        private string GetEditorValues() => CollectSettings(new PowerGuardSettings()).ToJson().ToString();
+        private PowerGuardSettings CollectSettings() => CollectSettings(PowerGuardSettings.FromJson(_session.Settings.ToJson()));
+        private PowerGuardSettings CollectSettings(PowerGuardSettings settings)
         {
-            var settings = PowerGuardSettings.FromJson(_session.Settings.ToJson());
             settings.Language = (_languageCombo.SelectedValue as string) ?? PowerGuardSettings.AutomaticLanguage;
             settings.BeepEnabled = _beepCheck.IsChecked == true;
             settings.TestMode = _testModeCheck.IsChecked == true;
@@ -200,15 +190,6 @@ namespace TSN.PowerGuard.Views
             {
                 _upsWarningBanner.Visibility = Visibility.Collapsed;
             }
-            UpdateInstallButtonAvailability();
-        }
-        private void UpdateInstallButtonAvailability()
-        {
-            var status = _session.Status;
-            var outageActive = status != null && (status.Alert != AlertKind.None || status.DownSince.HasValue);
-            _installUpdateButton.IsEnabled = _pendingRelease != null && !outageActive;
-            if (_pendingRelease != null && outageActive)
-                ShowUpdateStatus("\u25B2 " + _session.Translator["settings.updateBlockedOutage"], _attentionBrush);
         }
         private void OnPresetRadioChecked(object sender, RoutedEventArgs e)
         {
@@ -271,133 +252,9 @@ namespace TSN.PowerGuard.Views
             if (_recommendedFullCheckSeconds > 0)
                 _outageSecondsBox.Text = _recommendedFullCheckSeconds.ToString(CultureInfo.InvariantCulture);
         }
-        private async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
-        {
-            _updateCancellation?.Cancel();
-            _updateCancellation?.Dispose();
-            _updateCancellation = new CancellationTokenSource();
-            var token = _updateCancellation.Token;
-            var translator = _session.Translator;
-            _checkUpdatesButton.IsEnabled = false;
-            _installUpdateButton.Visibility = Visibility.Collapsed;
-            _releasePageButton.Visibility = Visibility.Collapsed;
-            _pendingRelease = null;
-            ShowUpdateStatus(translator["settings.updateChecking"], _attentionBrush);
-            try
-            {
-                var result = await _updates.CheckForUpdatesAsync(token).ConfigureAwait(true);
-                if (!result.IsValid)
-                {
-                    ShowUpdateStatus("\u2716 " + translator.Format("settings.updateCheckFailed", "Invalid release metadata"), _alarmBrush);
-                }
-                else if (result.IsUpToDate)
-                {
-                    ShowUpdateStatus("\u2713 " + translator.Format("settings.updateUpToDate", ReleaseChecker.FormatVersion(UpdateService.CurrentVersion)), _normalBrush);
-                }
-                else
-                {
-                    _pendingRelease = result.Release;
-                    var versionText = ReleaseChecker.FormatVersion(result.Release.Version);
-                    _installUpdateButton.Content = translator.Format("settings.installUpdateBtn", versionText);
-                    _installUpdateButton.Visibility = Visibility.Visible;
-                    if (result.Release.ReleasePageUri != null)
-                        _releasePageButton.Visibility = Visibility.Visible;
-                    ShowUpdateStatus("\u25B2 " + translator.Format("settings.updateAvailable", versionText, result.Release.AssetName), _attentionBrush);
-                    UpdateInstallButtonAvailability();
-                }
-            }
-            catch (HttpRequestException ex)
-            {
-                ShowUpdateStatus("\u2716 " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
-            }
-            catch (TaskCanceledException)
-            {
-            }
-            finally
-            {
-                _checkUpdatesButton.IsEnabled = true;
-            }
-        }
-        private async void OnInstallUpdateClick(object sender, RoutedEventArgs e)
-        {
-            if (_pendingRelease == null)
-                return;
-            var status = _session.Status;
-            if (status != null && (status.Alert != AlertKind.None || status.DownSince.HasValue))
-            {
-                ShowUpdateStatus("\u25B2 " + _session.Translator["settings.updateBlockedOutage"], _attentionBrush);
-                return;
-            }
-            _updateCancellation?.Cancel();
-            _updateCancellation?.Dispose();
-            _updateCancellation = new CancellationTokenSource();
-            var token = _updateCancellation.Token;
-            var translator = _session.Translator;
-            _checkUpdatesButton.IsEnabled = false;
-            _installUpdateButton.IsEnabled = false;
-            ShowUpdateStatus(translator.Format("settings.updateDownloading", _pendingRelease.AssetName), _attentionBrush);
-            try
-            {
-                var verified = await UpdateService.DownloadVerifyAndLaunchAsync(_pendingRelease, token).ConfigureAwait(true);
-                if (verified)
-                    ShowUpdateStatus("\u2713 " + translator["settings.updateVerified"], _normalBrush);
-                else
-                    ShowUpdateStatus("\u2716 " + translator["settings.updateHashFailed"], _alarmBrush);
-            }
-            catch (HttpRequestException ex)
-            {
-                ShowUpdateStatus("\u2716 " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
-            }
-            catch (IOException ex)
-            {
-                ShowUpdateStatus("\u2716 " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
-            }
-            catch (Win32Exception ex)
-            {
-                ShowUpdateStatus("\u2716 " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
-            }
-            catch (TaskCanceledException)
-            {
-            }
-            finally
-            {
-                _checkUpdatesButton.IsEnabled = true;
-                UpdateInstallButtonAvailability();
-            }
-        }
-        private void OnOpenReleasePageClick(object sender, RoutedEventArgs e)
-        {
-            if (_pendingRelease == null || _pendingRelease.ReleasePageUri == null)
-                return;
-            try
-            {
-                using (Process.Start(new ProcessStartInfo { FileName = _pendingRelease.ReleasePageUri.AbsoluteUri, UseShellExecute = true }))
-                {
-                }
-            }
-            catch (Win32Exception)
-            {
-            }
-        }
         private void OnOpenWizardClick(object sender, RoutedEventArgs e) => _openWizard();
-        private void OnSaveClick(object sender, RoutedEventArgs e)
-        {
-            var settings = CollectSettings();
-            _languageBeforeSave = _session.Settings.Language;
-            _awaitingSave = true;
-            _save.IsEnabled = false;
-            if (!_session.Send(IpcMessage.SaveSettings(settings)))
-            {
-                _awaitingSave = false;
-                _save.IsEnabled = true;
-                ShowMessage(_session.Translator["status.noService"], _alarmBrush);
-            }
-        }
-        private void OnReloadClick(object sender, RoutedEventArgs e)
-        {
-            Show(_session.Settings);
-            _message.Visibility = Visibility.Collapsed;
-        }
+        private void OnSaveClick(object sender, RoutedEventArgs e) => Save();
+        private void OnReloadClick(object sender, RoutedEventArgs e) => Discard();
         private void OnDefaultsClick(object sender, RoutedEventArgs e)
         {
             var current = CollectSettings();
@@ -417,10 +274,9 @@ namespace TSN.PowerGuard.Views
         }
         private void OnSettingsChanged(object sender, EventArgs e)
         {
-            if (!_dirty && !_awaitingSave)
+            if (!HasUnsavedChanges && !_awaitingSave)
                 Show(_session.Settings);
         }
-        private void OnStatusChanged(object sender, EventArgs e) => UpdateInstallButtonAvailability();
         private void OnSaveCompleted(object sender, SaveResultEventArgs e)
         {
             if (!_awaitingSave)
@@ -431,6 +287,7 @@ namespace TSN.PowerGuard.Views
             if (e.IsSaved)
             {
                 _dirty = false;
+                _shownValues = GetEditorValues();
                 var lines = new List<string> { "\u2713 " + translator["save.ok"] };
                 foreach (var note in e.Notes)
                     lines.Add("\u25B2 " + translator.Format(note));
@@ -449,13 +306,6 @@ namespace TSN.PowerGuard.Views
             _message.Foreground = (Brush)FindResource(brushKey);
             _message.Visibility = Visibility.Visible;
         }
-        private void ShowUpdateStatus(string text, string brushKey)
-        {
-            _updateStatusText.Text = text;
-            _updateStatusText.Foreground = (Brush)FindResource(brushKey);
-            _updateStatusText.Visibility = Visibility.Visible;
-        }
-
         private static void WriteEditor(FrameworkElement editor, SettingDefinition definition, PowerGuardSettings settings)
         {
             if (editor is CheckBox check)
@@ -471,15 +321,29 @@ namespace TSN.PowerGuard.Views
                 settings.SetNumber(definition, value);
         }
 
-        public void Detach() => Dispose();
+        /// <inheritdoc/>
+        public bool Save()
+        {
+            _languageBeforeSave = _session.Settings.Language;
+            _awaitingSave = true;
+            _save.IsEnabled = false;
+            if (_session.Send(IpcMessage.SaveSettings(CollectSettings())))
+                return true;
+            _awaitingSave = false;
+            _save.IsEnabled = true;
+            ShowMessage(_session.Translator["status.noService"], _alarmBrush);
+            return false;
+        }
+        /// <inheritdoc/>
+        public void Discard()
+        {
+            Show(_session.Settings);
+            _message.Visibility = Visibility.Collapsed;
+        }
         public void Dispose()
         {
             _session.SettingsChanged -= OnSettingsChanged;
-            _session.StatusChanged -= OnStatusChanged;
             _session.SaveCompleted -= OnSaveCompleted;
-            _updateCancellation?.Cancel();
-            _updateCancellation?.Dispose();
-            _updates.Dispose();
         }
     }
 }

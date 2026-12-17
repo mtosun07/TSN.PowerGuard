@@ -29,7 +29,8 @@ namespace TSN.PowerGuard.Tests.Configuration
                 {
                     new PowerDevice("d1", "NoMethod", true, false, null, null, false, null, null, false, null),
                     PingDevice("d2", "BadIp", "modem.local"),
-                    WifiDevice("d3", "BadWifi", "", "invalid-mac"),
+                    WifiDevice("d3", "BadWifi", "", null),
+                    WifiDevice("d5", "BadTransmitter", "Home", "invalid-mac"),
                     new PowerDevice("d4", "BadCable", true, false, null, "missing", false, null, null, true, "")
                 }
             };

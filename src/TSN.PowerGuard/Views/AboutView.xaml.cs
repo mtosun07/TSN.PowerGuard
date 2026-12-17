@@ -1,0 +1,284 @@
+﻿using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Net.Http;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Navigation;
+using Microsoft.Win32;
+using TSN.PowerGuard.Monitoring;
+using TSN.PowerGuard.Updates;
+
+namespace TSN.PowerGuard.Views
+{
+    /// <summary>
+    /// The About tab: the versions of the application and the service, the developer, the source code, the license,
+    /// the terms of use, the privacy statement, manually triggered SHA-256 verified GitHub updates, and the details
+    /// to copy into a problem report.
+    /// </summary>
+    internal sealed partial class AboutView : UserControl, IDisposable
+    {
+        public AboutView(AppSession session)
+        {
+            InitializeComponent();
+            _session = session;
+            _updates = new UpdateService();
+            var assembly = typeof(AboutView).Assembly;
+            _appVersionText.Text = ReleaseChecker.FormatVersion(UpdateService.CurrentVersion);
+            _developerRun.Text = assembly.GetCustomAttribute<AssemblyCompanyAttribute>()?.Company ?? string.Empty;
+            _licenseText.Text = "MIT · " + (assembly.GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright ?? string.Empty);
+            ShowServiceVersion();
+            _session.SettingsChanged += OnSessionChanged;
+            _session.StatusChanged += OnSessionChanged;
+        }
+
+
+
+        private const string _repositoryAddress = "https://github.com/mtosun07/TSN.PowerGuard";
+        private const string _normalBrush = "NormalBrush";
+        private const string _attentionBrush = "AttentionBrush";
+        private const string _alarmBrush = "AlertBrush";
+        private const string _turkishCode = "tr";
+
+        private readonly AppSession _session;
+        private readonly UpdateService _updates;
+        private CancellationTokenSource _updateCancellation;
+        private ReleaseAssetInfo _pendingRelease;
+
+
+
+        private void ShowServiceVersion()
+        {
+            var serviceVersion = _session.ServiceVersion;
+            _serviceVersionText.Text = serviceVersion.Length == 0 ? _session.Translator["about.serviceUnknown"] : serviceVersion;
+            _serviceMismatchText.Visibility = serviceVersion.Length != 0 && !string.Equals(serviceVersion, _appVersionText.Text, StringComparison.Ordinal) ? Visibility.Visible : Visibility.Collapsed;
+        }
+        private void UpdateInstallButtonAvailability()
+        {
+            var status = _session.Status;
+            var outageActive = status != null && (status.Alert != AlertKind.None || status.DownSince.HasValue);
+            _installUpdateButton.IsEnabled = _pendingRelease != null && !outageActive;
+            if (_pendingRelease != null && outageActive)
+                ShowUpdateStatus("▲ " + _session.Translator["settings.updateBlockedOutage"], _attentionBrush);
+        }
+        private void ShowUpdateStatus(string text, string brushKey)
+        {
+            _updateStatusText.Text = text;
+            _updateStatusText.Foreground = (Brush)FindResource(brushKey);
+            _updateStatusText.Visibility = Visibility.Visible;
+        }
+        private void ShowCopyStatus(string text, string brushKey)
+        {
+            _copyStatusText.Text = text;
+            _copyStatusText.Foreground = (Brush)FindResource(brushKey);
+            _copyStatusText.Visibility = Visibility.Visible;
+        }
+        private string BuildDetails()
+        {
+            var builder = new StringBuilder();
+            builder.AppendLine("TSN PowerGuard " + _appVersionText.Text);
+            builder.AppendLine("Service: " + (_session.ServiceVersion.Length == 0 ? "unknown" : _session.ServiceVersion));
+            builder.AppendLine("Windows: " + GetWindowsVersion() + (Environment.Is64BitOperatingSystem ? ", 64-bit" : ", 32-bit"));
+            builder.AppendLine(".NET Framework release: " + GetRegistryValue(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release"));
+            builder.Append("Language: " + _session.Translator.LanguageCode);
+            return builder.ToString();
+        }
+        private void OnLinkNavigate(object sender, RequestNavigateEventArgs e)
+        {
+            Open(e.Uri.AbsoluteUri);
+            e.Handled = true;
+        }
+        private void OnTermsClick(object sender, RoutedEventArgs e)
+        {
+            var isTurkish = _session.Translator.LanguageCode.StartsWith(_turkishCode, StringComparison.OrdinalIgnoreCase);
+            OpenInstalledOrOnline(isTurkish ? "TERMS.tr.txt" : "TERMS.txt", isTurkish ? "TERMS.tr.md" : "TERMS.md");
+        }
+        private void OnLicenseClick(object sender, RoutedEventArgs e) => OpenInstalledOrOnline("LICENSE.txt", "LICENSE");
+        private void OnIssuesClick(object sender, RoutedEventArgs e) => Open(_repositoryAddress + "/issues");
+        private void OnOpenDataFolderClick(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                using (Process.Start("explorer.exe", "\"" + AppPaths.DataDirectory + "\""))
+                {
+                }
+            }
+            catch (Win32Exception)
+            {
+            }
+        }
+        private void OnCopyInfoClick(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Clipboard.SetText(BuildDetails());
+                ShowCopyStatus("✓ " + _session.Translator["about.copied"], _normalBrush);
+            }
+            catch (ExternalException)
+            {
+                ShowCopyStatus("✖ " + _session.Translator["about.copyFailed"], _alarmBrush);
+            }
+        }
+        private async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
+        {
+            _updateCancellation?.Cancel();
+            _updateCancellation?.Dispose();
+            _updateCancellation = new CancellationTokenSource();
+            var token = _updateCancellation.Token;
+            var translator = _session.Translator;
+            _checkUpdatesButton.IsEnabled = false;
+            _installUpdateButton.Visibility = Visibility.Collapsed;
+            _releasePageButton.Visibility = Visibility.Collapsed;
+            _pendingRelease = null;
+            ShowUpdateStatus(translator["settings.updateChecking"], _attentionBrush);
+            try
+            {
+                var result = await _updates.CheckForUpdatesAsync(token).ConfigureAwait(true);
+                if (!result.IsValid)
+                {
+                    ShowUpdateStatus("✖ " + translator["settings.updateInvalid"], _alarmBrush);
+                }
+                else if (result.IsUpToDate)
+                {
+                    ShowUpdateStatus("✓ " + translator.Format("settings.updateUpToDate", ReleaseChecker.FormatVersion(UpdateService.CurrentVersion)), _normalBrush);
+                }
+                else
+                {
+                    _pendingRelease = result.Release;
+                    var versionText = ReleaseChecker.FormatVersion(result.Release.Version);
+                    _installUpdateButton.Content = translator.Format("settings.installUpdateBtn", versionText);
+                    _installUpdateButton.Visibility = Visibility.Visible;
+                    if (result.Release.ReleasePageUri != null)
+                        _releasePageButton.Visibility = Visibility.Visible;
+                    ShowUpdateStatus("▲ " + translator.Format("settings.updateAvailable", versionText, result.Release.AssetName), _attentionBrush);
+                    UpdateInstallButtonAvailability();
+                }
+            }
+            catch (HttpRequestException ex)
+            {
+                ShowUpdateStatus("✖ " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
+            }
+            catch (TaskCanceledException)
+            {
+            }
+            finally
+            {
+                _checkUpdatesButton.IsEnabled = true;
+            }
+        }
+        private async void OnInstallUpdateClick(object sender, RoutedEventArgs e)
+        {
+            if (_pendingRelease == null)
+                return;
+            var status = _session.Status;
+            if (status != null && (status.Alert != AlertKind.None || status.DownSince.HasValue))
+            {
+                ShowUpdateStatus("▲ " + _session.Translator["settings.updateBlockedOutage"], _attentionBrush);
+                return;
+            }
+            _updateCancellation?.Cancel();
+            _updateCancellation?.Dispose();
+            _updateCancellation = new CancellationTokenSource();
+            var token = _updateCancellation.Token;
+            var translator = _session.Translator;
+            _checkUpdatesButton.IsEnabled = false;
+            _installUpdateButton.IsEnabled = false;
+            ShowUpdateStatus(translator.Format("settings.updateDownloading", _pendingRelease.AssetName), _attentionBrush);
+            try
+            {
+                var verified = await UpdateService.DownloadVerifyAndLaunchAsync(_pendingRelease, token).ConfigureAwait(true);
+                if (verified)
+                    ShowUpdateStatus("✓ " + translator["settings.updateVerified"], _normalBrush);
+                else
+                    ShowUpdateStatus("✖ " + translator["settings.updateHashFailed"], _alarmBrush);
+            }
+            catch (HttpRequestException ex)
+            {
+                ShowUpdateStatus("✖ " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
+            }
+            catch (IOException ex)
+            {
+                ShowUpdateStatus("✖ " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
+            }
+            catch (Win32Exception ex)
+            {
+                ShowUpdateStatus("✖ " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
+            }
+            catch (TaskCanceledException)
+            {
+            }
+            finally
+            {
+                _checkUpdatesButton.IsEnabled = true;
+                UpdateInstallButtonAvailability();
+            }
+        }
+        private void OnOpenReleasePageClick(object sender, RoutedEventArgs e)
+        {
+            if (_pendingRelease != null && _pendingRelease.ReleasePageUri != null)
+                Open(_pendingRelease.ReleasePageUri.AbsoluteUri);
+        }
+        private void OnSessionChanged(object sender, EventArgs e)
+        {
+            ShowServiceVersion();
+            UpdateInstallButtonAvailability();
+        }
+
+        private static void OpenInstalledOrOnline(string installedFile, string repositoryFile)
+        {
+            var path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, installedFile);
+            Open(File.Exists(path) ? path : _repositoryAddress + "/blob/main/" + repositoryFile);
+        }
+        private static void Open(string target)
+        {
+            try
+            {
+                using (Process.Start(new ProcessStartInfo { FileName = target, UseShellExecute = true }))
+                {
+                }
+            }
+            catch (Win32Exception)
+            {
+            }
+        }
+        private static string GetWindowsVersion()
+        {
+            var version = Environment.OSVersion.Version;
+            const string currentVersionKey = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+            var revision = GetRegistryValue(currentVersionKey, "UBR");
+            var release = GetRegistryValue(currentVersionKey, "DisplayVersion");
+            if (release.Length == 0)
+                release = GetRegistryValue(currentVersionKey, "ReleaseId");
+            var text = string.Format(CultureInfo.InvariantCulture, "{0}.{1}.{2}", version.Major, version.Minor, version.Build);
+            if (revision.Length != 0)
+                text += "." + revision;
+            if (release.Length != 0)
+                text += " (" + release + ")";
+            if (Environment.OSVersion.ServicePack.Length != 0)
+                text += " " + Environment.OSVersion.ServicePack;
+            return text;
+        }
+        private static string GetRegistryValue(string keyPath, string valueName)
+        {
+            using (var key = Registry.LocalMachine.OpenSubKey(keyPath))
+                return Convert.ToString(key?.GetValue(valueName), CultureInfo.InvariantCulture) ?? string.Empty;
+        }
+
+        public void Dispose()
+        {
+            _session.SettingsChanged -= OnSessionChanged;
+            _session.StatusChanged -= OnSessionChanged;
+            _updateCancellation?.Cancel();
+            _updateCancellation?.Dispose();
+            _updates.Dispose();
+        }
+    }
+}

@@ -68,7 +68,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 Assert.AreEqual(MonitorState.Arming, harness.Status.State);
                 Assert.IsFalse(harness.Status.Armed);
                 harness.RunUntil(90);
-                CollectionAssert.AreEqual(new[] { "PG1003|120", "PG2007|3" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG1003|120" }, harness.TakeEvents());
                 Assert.IsTrue(harness.Status.Armed);
                 Assert.AreEqual(MonitorState.AllDown, harness.Status.State);
             }
@@ -82,7 +82,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
             {
                 harness.Up.Add(_camera);
                 harness.RunUntil(0);
-                CollectionAssert.AreEqual(new[] { "PG1005", "PG1003|500", "PG2007|1" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG1005", "PG1003|500" }, harness.TakeEvents());
             }
         }
         [TestMethod]
@@ -290,13 +290,13 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 harness.RunUntil(110);
                 harness.TakeEvents();
                 harness.Pause(TimeSpan.FromMinutes(5));
-                CollectionAssert.AreEqual(new[] { "PG1033", "PG2007|3" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG1033" }, harness.TakeEvents());
                 Assert.AreEqual(MonitorState.Paused, harness.Status.State);
                 Assert.AreEqual(AlertKind.None, harness.Status.Alert);
                 Assert.AreEqual(MonitorHarness.Start.AddSeconds(410), harness.Status.PausedUntil);
                 Assert.IsNull(harness.Status.SecondsToShutdown);
                 harness.RunUntil(405);
-                Assert.AreEqual(0, harness.TakeEvents().Length);
+                CollectionAssert.AreEqual(new[] { "PG2007|3" }, harness.TakeEvents());
                 Assert.AreEqual(MonitorState.Paused, harness.Status.State);
                 harness.RunUntil(499.9);
                 CollectionAssert.AreEqual(new[] { "PG2007|3" }, harness.TakeEvents());
@@ -320,10 +320,9 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 Assert.AreEqual(0, harness.TakeEvents().Length);
                 Assert.AreEqual(0, harness.PresentCount);
                 harness.Resume();
-                CollectionAssert.AreEqual(new[] { "PG2007|3" }, harness.TakeEvents());
                 Assert.AreEqual(MonitorState.AllDown, harness.Status.State);
                 harness.RunUntil(1089.9);
-                Assert.AreEqual(0, harness.TakeEvents().Length);
+                CollectionAssert.AreEqual(new[] { "PG2007|3" }, harness.TakeEvents());
                 harness.RunUntil(1090);
                 CollectionAssert.AreEqual(new[] { "PG1031|90" }, harness.TakeEvents());
             }
@@ -435,7 +434,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 CollectionAssert.AreEqual(new[] { "PG1021|120" }, harness.TakeEvents());
                 Assert.AreEqual(MonitorState.Arming, harness.Status.State);
                 harness.RunUntil(1130);
-                CollectionAssert.AreEqual(new[] { "PG1003|120", "PG2007|3" }, harness.TakeEvents());
+                CollectionAssert.AreEqual(new[] { "PG1003|120" }, harness.TakeEvents());
             }
         }
         [TestMethod]
@@ -451,7 +450,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 harness.WifiSoftwareOn = false;
                 harness.Up.Clear();
                 harness.TakeEvents();
-                harness.RunUntil(10);
+                harness.RunUntil(20);
                 CollectionAssert.AreEqual(new[] { "PG2007|3" }, harness.TakeEvents());
             }
         }
@@ -479,15 +478,17 @@ namespace TSN.PowerGuard.Tests.Monitoring
             var settings = CreateSettings();
             using (var harness = new MonitorHarness(settings))
             {
-                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(null, harness, harness, harness, harness, harness, harness, harness, harness, TimeSpan.Zero));
-                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, null, harness, harness, harness, harness, harness, harness, harness, TimeSpan.Zero));
-                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, null, harness, harness, harness, harness, harness, harness, TimeSpan.Zero));
-                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, null, harness, harness, harness, harness, harness, TimeSpan.Zero));
-                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, null, harness, harness, harness, harness, TimeSpan.Zero));
-                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, harness, null, harness, harness, harness, TimeSpan.Zero));
-                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, harness, harness, null, harness, harness, TimeSpan.Zero));
-                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, harness, harness, harness, null, harness, TimeSpan.Zero));
-                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, harness, harness, harness, harness, null, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(null, harness, harness, harness, harness, harness, harness, harness, harness, harness, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, null, harness, harness, harness, harness, harness, harness, harness, harness, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, null, harness, harness, harness, harness, harness, harness, harness, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, null, harness, harness, harness, harness, harness, harness, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, null, harness, harness, harness, harness, harness, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, harness, null, harness, harness, harness, harness, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, harness, harness, null, harness, harness, harness, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, harness, harness, harness, null, harness, harness, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, harness, harness, harness, harness, null, harness, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, harness, harness, harness, harness, harness, null, harness, TimeSpan.Zero));
+                Assert.ThrowsException<ArgumentNullException>(() => new PowerMonitor(settings, harness, harness, harness, harness, harness, harness, harness, harness, harness, null, TimeSpan.Zero));
             }
         }
         [TestMethod]

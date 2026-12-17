@@ -34,7 +34,7 @@ namespace TSN.PowerGuard.Tests.Ipc
         public void Factories_EveryMessage_CarriesTheProtocolVersionAndItsType()
         {
             var settings = new PowerGuardSettings();
-            var messages = new[] { IpcMessage.Hello(), IpcMessage.Pause(1), IpcMessage.Resume(), IpcMessage.PauseInternet(2), IpcMessage.ResumeInternet(), IpcMessage.PauseBoth(3), IpcMessage.ResumeBoth(), IpcMessage.Answer(AlertAnswer.Manual), IpcMessage.SmallWindowClosed(), IpcMessage.SaveSettings(settings), IpcMessage.Settings(settings), IpcMessage.SaveResult(SettingsValidator.Validate(settings)), IpcMessage.Incompatible() };
+            var messages = new[] { IpcMessage.Hello(), IpcMessage.Pause(1), IpcMessage.Resume(), IpcMessage.PauseInternet(2), IpcMessage.ResumeInternet(), IpcMessage.PauseBoth(3), IpcMessage.ResumeBoth(), IpcMessage.Answer(AlertAnswer.Manual), IpcMessage.SmallWindowClosed(), IpcMessage.SaveSettings(settings), IpcMessage.Settings(settings, "2.1.0"), IpcMessage.SaveResult(SettingsValidator.Validate(settings)), IpcMessage.Incompatible() };
             CollectionAssert.AreEqual(new[] { "hello", "pause", "resume", "pauseInternet", "resumeInternet", "pauseBoth", "resumeBoth", "answer", "smallWindowClosed", "saveSettings", "settings", "saveResult", "incompatible" }, messages.Select(x => Reparse(x).Type).ToArray());
             Assert.IsTrue(messages.All(x => Reparse(x).Version == 2 && x.Version == 2));
             StringAssert.StartsWith(IpcMessage.Hello().ToString(), "{\"v\":2,\"type\":\"hello\"", StringComparison.Ordinal);
@@ -81,11 +81,15 @@ namespace TSN.PowerGuard.Tests.Ipc
         public void TryGetSettings_SettingsMessages_RestoreEveryValue()
         {
             var settings = new PowerGuardSettings { Language = "tr", TestMode = true, OutageSeconds = 45, ForceShutdownAtUpsLimit = true, Devices = new[] { new PowerDevice("d1", "Çatı katı", true, true, "192.168.0.1", null, true, "Ev ağı", "AA:BB:CC:DD:EE:FF", false, null), new PowerDevice("d2", "Kamera", true, true, "192.168.0.50", "d1", false, null, null, false, null) } };
-            foreach (var message in new[] { IpcMessage.Settings(settings), IpcMessage.SaveSettings(settings) })
+            foreach (var message in new[] { IpcMessage.Settings(settings, "2.1.0"), IpcMessage.SaveSettings(settings) })
             {
                 Assert.IsTrue(Reparse(message).TryGetSettings(out var read));
                 Assert.AreEqual(settings.ToJson().ToString(), read.ToJson().ToString());
             }
+            Assert.AreEqual("2.1.0", Reparse(IpcMessage.Settings(settings, "2.1.0")).ServiceVersion);
+            Assert.IsTrue(IpcMessage.TryParse("{\"v\":2,\"type\":\"settings\",\"settings\":{}}", out var fromOlderService));
+            Assert.IsTrue(fromOlderService.TryGetSettings(out _));
+            Assert.AreEqual(string.Empty, fromOlderService.ServiceVersion);
             Assert.IsFalse(IpcMessage.Hello().TryGetSettings(out var missing));
             Assert.IsNull(missing);
             Assert.IsTrue(IpcMessage.TryParse("{\"v\":2,\"type\":\"settings\",\"settings\":[]}", out var mistyped));
@@ -95,7 +99,7 @@ namespace TSN.PowerGuard.Tests.Ipc
         public void TryGetStatus_StatusMessage_RestoresEveryValue()
         {
             var time = new DateTime(2026, 3, 9, 7, 5, 3, 123, DateTimeKind.Local).AddTicks(4567);
-            var status = new MonitorStatus(time, MonitorState.FinalWarning, "Çatı katı", true, true, true, "Ev ağı", true, true, new[] { new DeviceStatus("d1", "Modem", DeviceHealth.NoResponse, DeviceSignalKind.None, "192.168.0.1"), new DeviceStatus("d2", "Kamera", DeviceHealth.Unknown, DeviceSignalKind.None, "192.168.0.50") }, time.AddSeconds(-90), time.AddMinutes(5), time.AddSeconds(42), AlertKind.FinalWarning, 42, InternetState.BackupOnline, "Yedek Ağ", true, true, "Yedek Ağ", true, time.AddMinutes(7));
+            var status = new MonitorStatus(time, MonitorState.FinalWarning, "Çatı katı", true, true, true, "Ev ağı", true, true, new[] { new DeviceStatus("d1", "Modem", DeviceHealth.NoResponse, DeviceSignalKind.None, "192.168.0.1", "192.168.0.1", true), new DeviceStatus("d2", "Kamera", DeviceHealth.Unknown, DeviceSignalKind.None, "192.168.0.50") }, time.AddSeconds(-90), time.AddMinutes(5), time.AddSeconds(42), AlertKind.FinalWarning, 42, InternetState.BackupOnline, "Yedek Ağ", true, true, "Yedek Ağ", true, time.AddMinutes(7), "Yeni Ağ", "d1");
             Assert.IsTrue(Reparse(IpcMessage.Status(status)).TryGetStatus(out var read));
             Assert.AreEqual(status.Updated, read.Updated);
             Assert.AreEqual(DateTimeKind.Local, read.Updated.Kind);
@@ -107,7 +111,7 @@ namespace TSN.PowerGuard.Tests.Ipc
             Assert.AreEqual("Ev ağı", read.WifiProfile);
             Assert.IsTrue(read.WifiLocationDenied);
             Assert.IsTrue(read.WokenAdaptersActive);
-            CollectionAssert.AreEqual(new[] { "d1|Modem|NoResponse|None|192.168.0.1|False", "d2|Kamera|Unknown|None|192.168.0.50|False" }, read.Devices.Select(x => string.Join("|", x.Id, x.Name, x.Health, x.Signal, x.Detail, x.IsUp)).ToArray());
+            CollectionAssert.AreEqual(new[] { "d1|Modem|NoResponse|None|192.168.0.1|False|192.168.0.1|True", "d2|Kamera|Unknown|None|192.168.0.50|False||False" }, read.Devices.Select(x => string.Join("|", x.Id, x.Name, x.Health, x.Signal, x.Detail, x.IsUp, x.Address, x.OtherDeviceAnswers)).ToArray());
             Assert.AreEqual(status.DownSince, read.DownSince);
             Assert.AreEqual(status.PausedUntil, read.PausedUntil);
             Assert.AreEqual(status.ShutdownAt, read.ShutdownAt);
@@ -120,6 +124,8 @@ namespace TSN.PowerGuard.Tests.Ipc
             Assert.AreEqual("Yedek Ağ", read.ActiveNetworkName);
             Assert.IsTrue(read.OnBackupNetwork);
             Assert.AreEqual(status.InternetPausedUntil, read.InternetPausedUntil);
+            Assert.AreEqual("Yeni Ağ", read.UnassignedWifiName);
+            Assert.AreEqual("d1", read.SuggestedDeviceId);
         }
         [TestMethod]
         public void TryGetStatus_StatusWithoutOptionalValues_KeepsThemEmpty()
