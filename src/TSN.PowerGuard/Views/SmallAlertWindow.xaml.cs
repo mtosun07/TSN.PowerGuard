@@ -36,6 +36,7 @@ namespace TSN.PowerGuard.Views
         private const string _noLimitKey = "alert.manualNoLimit";
         private const string _trialKey = "alert.manualTest";
         private const string _testSuffixKey = "alert.testSuffix";
+        private const string _shutdownNowKey = "alert.shutdownNow";
         private const double _screenMargin = 16D;
 
         private static readonly TimeSpan _refreshInterval = TimeSpan.FromMilliseconds(500);
@@ -53,7 +54,8 @@ namespace TSN.PowerGuard.Views
         {
             var translator = _session.Translator;
             var status = _session.Status;
-            _limit.Text = _isTrial ? translator[_trialKey] : status == null || !status.ShutdownAt.HasValue ? translator[_noLimitKey] : translator.Format(_limitKey, StatusFormatter.FormatDuration(status.ShutdownAt.Value - DateTime.Now)) + (status.TestMode ? translator[_testSuffixKey] : string.Empty);
+            _limit.Text = _isTrial ? translator[StatusFormatter.GetActionKey(_session, _trialKey)] : status == null || !status.ShutdownAt.HasValue ? translator[_noLimitKey] : translator.Format(StatusFormatter.GetActionKey(_session, _limitKey), StatusFormatter.FormatDuration(status.ShutdownAt.Value - DateTime.Now)) + (status.TestMode ? translator[StatusFormatter.GetActionKey(_session, _testSuffixKey)] : string.Empty);
+            _shutdownNow.Content = translator[StatusFormatter.GetActionKey(_session, _shutdownNowKey)];
         }
         private void OnLoaded(object sender, RoutedEventArgs e)
         {

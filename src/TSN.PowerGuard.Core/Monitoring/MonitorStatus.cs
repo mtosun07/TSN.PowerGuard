@@ -12,11 +12,11 @@ namespace TSN.PowerGuard.Monitoring
     /// </summary>
     public sealed class MonitorStatus
     {
-        internal MonitorStatus(DateTime updated, MonitorState state, string stateArgument, bool armed, bool powerWatcherEnabled, bool testMode, string wifiProfile, bool wifiLocationDenied, bool wokenAdaptersActive, IReadOnlyList<DeviceStatus> devices, DateTime? downSince, DateTime? pausedUntil, DateTime? shutdownAt, AlertKind alert, int? secondsToShutdown)
-            : this(updated, state, stateArgument, armed, powerWatcherEnabled, testMode, wifiProfile, wifiLocationDenied, wokenAdaptersActive, devices, downSince, pausedUntil, shutdownAt, alert, secondsToShutdown, InternetState.None, string.Empty, true, false, string.Empty, false, null, null, null)
+        internal MonitorStatus(DateTime updated, MonitorState state, string stateArgument, bool armed, bool powerWatcherEnabled, bool testMode, string wifiProfile, bool wifiLocationDenied, bool wokenAdaptersActive, IReadOnlyList<DeviceStatus> devices, DateTime? downSince, DateTime? pausedUntil, DateTime? shutdownAt, AlertKind alert, int? secondsToShutdown, bool hibernates)
+            : this(updated, state, stateArgument, armed, powerWatcherEnabled, testMode, wifiProfile, wifiLocationDenied, wokenAdaptersActive, devices, downSince, pausedUntil, shutdownAt, alert, secondsToShutdown, InternetState.None, string.Empty, true, false, string.Empty, false, null, null, null, hibernates)
         {
         }
-        internal MonitorStatus(DateTime updated, MonitorState state, string stateArgument, bool armed, bool powerWatcherEnabled, bool testMode, string wifiProfile, bool wifiLocationDenied, bool wokenAdaptersActive, IReadOnlyList<DeviceStatus> devices, DateTime? downSince, DateTime? pausedUntil, DateTime? shutdownAt, AlertKind alert, int? secondsToShutdown, InternetState internetState, string internetStateArgument, bool internetWatcherEnabled, bool internetSwitchEnabled, string activeNetworkName, bool onBackupNetwork, DateTime? internetPausedUntil, string unassignedWifiName, string suggestedDeviceId)
+        internal MonitorStatus(DateTime updated, MonitorState state, string stateArgument, bool armed, bool powerWatcherEnabled, bool testMode, string wifiProfile, bool wifiLocationDenied, bool wokenAdaptersActive, IReadOnlyList<DeviceStatus> devices, DateTime? downSince, DateTime? pausedUntil, DateTime? shutdownAt, AlertKind alert, int? secondsToShutdown, InternetState internetState, string internetStateArgument, bool internetWatcherEnabled, bool internetSwitchEnabled, string activeNetworkName, bool onBackupNetwork, DateTime? internetPausedUntil, string unassignedWifiName, string suggestedDeviceId, bool hibernates)
         {
             _updated = updated;
             _state = state;
@@ -42,6 +42,7 @@ namespace TSN.PowerGuard.Monitoring
             _internetPausedUntil = internetPausedUntil;
             _unassignedWifiName = unassignedWifiName ?? string.Empty;
             _suggestedDeviceId = suggestedDeviceId ?? string.Empty;
+            _hibernates = hibernates;
         }
 
 
@@ -71,6 +72,7 @@ namespace TSN.PowerGuard.Monitoring
         private const string _internetPausedUntilKey = "internetPausedUntil";
         private const string _unassignedWifiNameKey = "unassignedWifiName";
         private const string _suggestedDeviceIdKey = "suggestedDeviceId";
+        private const string _hibernatesKey = "hibernates";
 
         private readonly DateTime _updated;
         private readonly MonitorState _state;
@@ -96,6 +98,7 @@ namespace TSN.PowerGuard.Monitoring
         private readonly DateTime? _internetPausedUntil;
         private readonly string _unassignedWifiName;
         private readonly string _suggestedDeviceId;
+        private readonly bool _hibernates;
 
         /// <summary>Gets the local time at which the snapshot was taken.</summary>
         public DateTime Updated => _updated;
@@ -145,6 +148,8 @@ namespace TSN.PowerGuard.Monitoring
         public string UnassignedWifiName => _unassignedWifiName;
         /// <summary>Gets the identifier of the watched device that appears to broadcast <see cref="UnassignedWifiName"/>, or an empty string.</summary>
         public string SuggestedDeviceId => _suggestedDeviceId;
+        /// <summary>Gets a value indicating whether the computer is hibernated instead of shut down: hibernation is chosen in the settings and Windows can hibernate.</summary>
+        public bool Hibernates => _hibernates;
 
 
 
@@ -155,12 +160,12 @@ namespace TSN.PowerGuard.Monitoring
         /// <summary>Returns a copy of this status merged with the latest internet watcher snapshot.</summary>
         /// <param name="internet">The internet watcher status snapshot, or <see langword="null"/>.</param>
         /// <returns>The combined status snapshot.</returns>
-        public MonitorStatus WithInternet(InternetStatus internet) => internet == null ? this : new MonitorStatus(_updated, _state, _stateArgument, _armed, _powerWatcherEnabled, _testMode, _wifiProfile, _wifiLocationDenied, _wokenAdaptersActive, _devices, _downSince, _pausedUntil, _shutdownAt, _alert, _secondsToShutdown, internet.State, internet.StateArgument, internet.Enabled, internet.SwitchEnabled, internet.ActiveNetworkName, internet.OnBackupNetwork, internet.PausedUntil, _unassignedWifiName, _suggestedDeviceId);
+        public MonitorStatus WithInternet(InternetStatus internet) => internet == null ? this : new MonitorStatus(_updated, _state, _stateArgument, _armed, _powerWatcherEnabled, _testMode, _wifiProfile, _wifiLocationDenied, _wokenAdaptersActive, _devices, _downSince, _pausedUntil, _shutdownAt, _alert, _secondsToShutdown, internet.State, internet.StateArgument, internet.Enabled, internet.SwitchEnabled, internet.ActiveNetworkName, internet.OnBackupNetwork, internet.PausedUntil, _unassignedWifiName, _suggestedDeviceId, _hibernates);
         /// <summary>Returns a copy of this status that asks which device broadcasts the connected Wi-Fi network.</summary>
         /// <param name="wifiName">The name of the connected network.</param>
         /// <param name="suggestedDeviceId">The device that appears to broadcast it, or <see langword="null"/>.</param>
         /// <returns>The status snapshot.</returns>
-        internal MonitorStatus WithUnassignedWifi(string wifiName, string suggestedDeviceId) => new MonitorStatus(_updated, _state, _stateArgument, _armed, _powerWatcherEnabled, _testMode, _wifiProfile, _wifiLocationDenied, _wokenAdaptersActive, _devices, _downSince, _pausedUntil, _shutdownAt, _alert, _secondsToShutdown, _internetState, _internetStateArgument, _internetWatcherEnabled, _internetSwitchEnabled, _activeNetworkName, _onBackupNetwork, _internetPausedUntil, wifiName, suggestedDeviceId);
+        internal MonitorStatus WithUnassignedWifi(string wifiName, string suggestedDeviceId) => new MonitorStatus(_updated, _state, _stateArgument, _armed, _powerWatcherEnabled, _testMode, _wifiProfile, _wifiLocationDenied, _wokenAdaptersActive, _devices, _downSince, _pausedUntil, _shutdownAt, _alert, _secondsToShutdown, _internetState, _internetStateArgument, _internetWatcherEnabled, _internetSwitchEnabled, _activeNetworkName, _onBackupNetwork, _internetPausedUntil, wifiName, suggestedDeviceId, _hibernates);
         internal JsonValue ToJson() => JsonValue.FromObject(new[]
         {
             new KeyValuePair<string, JsonValue>(_updatedKey, ToJson(_updated)),
@@ -186,9 +191,10 @@ namespace TSN.PowerGuard.Monitoring
             new KeyValuePair<string, JsonValue>(_onBackupNetworkKey, JsonValue.FromBoolean(_onBackupNetwork)),
             new KeyValuePair<string, JsonValue>(_internetPausedUntilKey, ToJson(_internetPausedUntil)),
             new KeyValuePair<string, JsonValue>(_unassignedWifiNameKey, JsonValue.FromString(_unassignedWifiName)),
-            new KeyValuePair<string, JsonValue>(_suggestedDeviceIdKey, JsonValue.FromString(_suggestedDeviceId))
+            new KeyValuePair<string, JsonValue>(_suggestedDeviceIdKey, JsonValue.FromString(_suggestedDeviceId)),
+            new KeyValuePair<string, JsonValue>(_hibernatesKey, JsonValue.FromBoolean(_hibernates))
         });
 
-        internal static MonitorStatus FromJson(JsonValue json) => new MonitorStatus(ToTime(json[_updatedKey]) ?? default(DateTime), MonitorStateExtensions.ParseMonitorState(json[_stateKey]?.ToText()), json[_stateArgumentKey]?.ToText(), ToFlag(json[_armedKey]), json[_powerWatcherEnabledKey] == null || ToFlag(json[_powerWatcherEnabledKey]), ToFlag(json[_testModeKey]), json[_wifiProfileKey]?.ToText(), ToFlag(json[_wifiLocationDeniedKey]), ToFlag(json[_wokenAdaptersActiveKey]), json[_devicesKey] == null ? null : json[_devicesKey].Items.Where(x => x.IsObject).Select(DeviceStatus.FromJson).ToArray(), ToTime(json[_downSinceKey]), ToTime(json[_pausedUntilKey]), ToTime(json[_shutdownAtKey]), EnumCode.Parse<AlertKind>(json[_alertKey]?.ToText()), json[_secondsToShutdownKey] != null && json[_secondsToShutdownKey].IsNumber && json[_secondsToShutdownKey].TryGetInt32(out var seconds) ? seconds : (int?)null, InternetStateExtensions.ParseInternetState(json[_internetStateKey]?.ToText()), json[_internetStateArgumentKey]?.ToText(), json[_internetWatcherEnabledKey] == null || ToFlag(json[_internetWatcherEnabledKey]), ToFlag(json[_internetSwitchEnabledKey]), json[_activeNetworkNameKey]?.ToText(), ToFlag(json[_onBackupNetworkKey]), ToTime(json[_internetPausedUntilKey]), json[_unassignedWifiNameKey]?.ToText(), json[_suggestedDeviceIdKey]?.ToText());
+        internal static MonitorStatus FromJson(JsonValue json) => new MonitorStatus(ToTime(json[_updatedKey]) ?? default(DateTime), MonitorStateExtensions.ParseMonitorState(json[_stateKey]?.ToText()), json[_stateArgumentKey]?.ToText(), ToFlag(json[_armedKey]), json[_powerWatcherEnabledKey] == null || ToFlag(json[_powerWatcherEnabledKey]), ToFlag(json[_testModeKey]), json[_wifiProfileKey]?.ToText(), ToFlag(json[_wifiLocationDeniedKey]), ToFlag(json[_wokenAdaptersActiveKey]), json[_devicesKey] == null ? null : json[_devicesKey].Items.Where(x => x.IsObject).Select(DeviceStatus.FromJson).ToArray(), ToTime(json[_downSinceKey]), ToTime(json[_pausedUntilKey]), ToTime(json[_shutdownAtKey]), EnumCode.Parse<AlertKind>(json[_alertKey]?.ToText()), json[_secondsToShutdownKey] != null && json[_secondsToShutdownKey].IsNumber && json[_secondsToShutdownKey].TryGetInt32(out var seconds) ? seconds : (int?)null, InternetStateExtensions.ParseInternetState(json[_internetStateKey]?.ToText()), json[_internetStateArgumentKey]?.ToText(), json[_internetWatcherEnabledKey] == null || ToFlag(json[_internetWatcherEnabledKey]), ToFlag(json[_internetSwitchEnabledKey]), json[_activeNetworkNameKey]?.ToText(), ToFlag(json[_onBackupNetworkKey]), ToTime(json[_internetPausedUntilKey]), json[_unassignedWifiNameKey]?.ToText(), json[_suggestedDeviceIdKey]?.ToText(), ToFlag(json[_hibernatesKey]));
     }
 }

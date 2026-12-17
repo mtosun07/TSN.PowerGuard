@@ -19,7 +19,7 @@
         <TextBlock Text="{l:Text alert.manualInfo}" FontSize="17" FontWeight="Bold" TextWrapping="Wrap" />
         <TextBlock x:Name="_limit" FontSize="14" TextWrapping="Wrap" Margin="0,10,0,0" />
         <WrapPanel x:Name="_buttons" HorizontalAlignment="Right" Margin="0,12,-8,0">
-            <Button Style="{StaticResource AlertButton}" FontSize="14" Padding="14,7" Content="{l:Text alert.shutdownNow}" Click="OnShutdownClick" />
+            <Button x:Name="_shutdownNow" Style="{StaticResource AlertButton}" FontSize="14" Padding="14,7" Click="OnShutdownClick" />
             <Button Style="{StaticResource AlertButton}" FontSize="14" Padding="14,7" Content="{l:Text alert.close}" Click="OnCloseClick" />
         </WrapPanel>
     </StackPanel>

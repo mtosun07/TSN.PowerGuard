@@ -58,6 +58,8 @@ namespace TSN.PowerGuard.Views
         private const string _finalInfoKey = "alert.finalInfo";
         private const string _countdownKey = "alert.countdown";
         private const string _testSuffixKey = "alert.testSuffix";
+        private const string _finalStopKey = "alert.finalStop";
+        private const string _shutdownNowKey = "alert.shutdownNow";
         private const int _beepFrequency = 880;
         private const int _beepMilliseconds = 200;
         private const int _maximumPauseMinutes = 10080;
@@ -87,8 +89,10 @@ namespace TSN.PowerGuard.Views
                 CloseWindow();
                 return;
             }
-            _info.Text = _mode == AlertMode.Final ? translator[_finalInfoKey] : _mode == AlertMode.Test || status == null ? translator.Format(_infoKey, settings.GetMonitoredDevices().Count, settings.OutageSeconds) : translator.Format(_infoKey, status.Devices.Count, status.DownSince.HasValue ? Math.Max(0, (int)(DateTime.Now - status.DownSince.Value).TotalSeconds) : settings.OutageSeconds);
-            _countdown.Text = translator.Format(_countdownKey, seconds) + (_mode == AlertMode.Test || (status != null && status.TestMode) ? translator[_testSuffixKey] : string.Empty);
+            _info.Text = _mode == AlertMode.Final ? translator[StatusFormatter.GetActionKey(_session, _finalInfoKey)] : _mode == AlertMode.Test || status == null ? translator.Format(_infoKey, settings.GetMonitoredDevices().Count, settings.OutageSeconds) : translator.Format(_infoKey, status.Devices.Count, status.DownSince.HasValue ? Math.Max(0, (int)(DateTime.Now - status.DownSince.Value).TotalSeconds) : settings.OutageSeconds);
+            _countdown.Text = translator.Format(StatusFormatter.GetActionKey(_session, _countdownKey), seconds) + (_mode == AlertMode.Test || (status != null && status.TestMode) ? translator[StatusFormatter.GetActionKey(_session, _testSuffixKey)] : string.Empty);
+            _stop.Content = translator[StatusFormatter.GetActionKey(_session, _finalStopKey)];
+            _shutdownNow.Content = translator[StatusFormatter.GetActionKey(_session, _shutdownNowKey)];
         }
         private void Send(IpcMessage message) => _buttons.IsEnabled = !_session.Send(message);
         private void OnStatusChanged(object sender, EventArgs e) => _buttons.IsEnabled = true;

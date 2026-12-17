@@ -99,7 +99,7 @@ namespace TSN.PowerGuard.Tests.Ipc
         public void TryGetStatus_StatusMessage_RestoresEveryValue()
         {
             var time = new DateTime(2026, 3, 9, 7, 5, 3, 123, DateTimeKind.Local).AddTicks(4567);
-            var status = new MonitorStatus(time, MonitorState.FinalWarning, "Çatı katı", true, true, true, "Ev ağı", true, true, new[] { new DeviceStatus("d1", "Modem", DeviceHealth.NoResponse, DeviceSignalKind.None, "192.168.0.1", "192.168.0.1", true), new DeviceStatus("d2", "Kamera", DeviceHealth.Unknown, DeviceSignalKind.None, "192.168.0.50") }, time.AddSeconds(-90), time.AddMinutes(5), time.AddSeconds(42), AlertKind.FinalWarning, 42, InternetState.BackupOnline, "Yedek Ağ", true, true, "Yedek Ağ", true, time.AddMinutes(7), "Yeni Ağ", "d1");
+            var status = new MonitorStatus(time, MonitorState.FinalWarning, "Çatı katı", true, true, true, "Ev ağı", true, true, new[] { new DeviceStatus("d1", "Modem", DeviceHealth.NoResponse, DeviceSignalKind.None, "192.168.0.1", "192.168.0.1", true), new DeviceStatus("d2", "Kamera", DeviceHealth.Unknown, DeviceSignalKind.None, "192.168.0.50") }, time.AddSeconds(-90), time.AddMinutes(5), time.AddSeconds(42), AlertKind.FinalWarning, 42, InternetState.BackupOnline, "Yedek Ağ", true, true, "Yedek Ağ", true, time.AddMinutes(7), "Yeni Ağ", "d1", true);
             Assert.IsTrue(Reparse(IpcMessage.Status(status)).TryGetStatus(out var read));
             Assert.AreEqual(status.Updated, read.Updated);
             Assert.AreEqual(DateTimeKind.Local, read.Updated.Kind);
@@ -126,11 +126,12 @@ namespace TSN.PowerGuard.Tests.Ipc
             Assert.AreEqual(status.InternetPausedUntil, read.InternetPausedUntil);
             Assert.AreEqual("Yeni Ağ", read.UnassignedWifiName);
             Assert.AreEqual("d1", read.SuggestedDeviceId);
+            Assert.IsTrue(read.Hibernates);
         }
         [TestMethod]
         public void TryGetStatus_StatusWithoutOptionalValues_KeepsThemEmpty()
         {
-            Assert.IsTrue(Reparse(IpcMessage.Status(new MonitorStatus(DateTime.Now, MonitorState.Normal, null, false, true, false, null, false, false, null, null, null, null, AlertKind.None, null))).TryGetStatus(out var read));
+            Assert.IsTrue(Reparse(IpcMessage.Status(new MonitorStatus(DateTime.Now, MonitorState.Normal, null, false, true, false, null, false, false, null, null, null, null, AlertKind.None, null, false))).TryGetStatus(out var read));
             Assert.AreEqual(MonitorState.Normal, read.State);
             Assert.AreEqual(string.Empty, read.StateArgument);
             Assert.AreEqual(string.Empty, read.WifiProfile);

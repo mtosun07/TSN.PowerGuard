@@ -195,6 +195,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 Assert.AreEqual(1, harness.HibernateRequests);
                 Assert.AreEqual(0, harness.ShutdownRequests.Count);
                 Assert.AreEqual(MonitorState.ShuttingDown, harness.Status.State);
+                Assert.IsTrue(harness.Status.Hibernates);
                 harness.NotifyResumed();
                 harness.RunUntil(165);
                 Assert.AreNotEqual(MonitorState.ShuttingDown, harness.Status.State);
@@ -216,6 +217,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 CollectionAssert.AreEqual(expectedEvents, harness.TakeEvents());
                 Assert.AreEqual(expectedHibernateRequests, harness.HibernateRequests);
                 CollectionAssert.AreEqual(new[] { true }, harness.ShutdownRequests);
+                Assert.AreEqual(canHibernate, harness.Status.Hibernates);
             }
         }
         [TestMethod]

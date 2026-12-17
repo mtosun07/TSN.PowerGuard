@@ -13,6 +13,7 @@ namespace TSN.PowerGuard
         private const string _powerStatePrefix = "state.";
         private const string _internetStatePrefix = "internetState.";
         private const string _manualLimitKey = "state.manualLimit";
+        private const string _hibernateSuffix = ".hibernate";
         private const string _noServiceKey = "status.noService";
         private const string _incompatibleKey = "status.incompatible";
         private const string _summaryAllOkKey = "home.summaryAllOk";
@@ -30,6 +31,8 @@ namespace TSN.PowerGuard
         public static string FormatDateTime(DateTime time) => time.ToString(_dateTimeFormat, CultureInfo.CurrentCulture);
         public static string FormatDuration(TimeSpan duration) => string.Format(CultureInfo.CurrentCulture, _durationFormat, (int)Math.Max(0D, Math.Floor(duration.TotalMinutes)), Math.Max(0, duration.Seconds));
         public static int GetSecondsUntil(DateTime? time) => time.HasValue ? Math.Max(0, (int)Math.Ceiling((time.Value - DateTime.Now).TotalSeconds)) : 0;
+        /// <summary>Returns the key of the text that names hibernation instead of shutdown when the computer is to be hibernated.</summary>
+        public static string GetActionKey(AppSession session, string key) => session.Status?.Hibernates ?? session.Settings.HibernateInsteadOfShutdown ? key + _hibernateSuffix : key;
         public static string GetSymbol(StatusLevel level)
         {
             switch (level)
@@ -124,9 +127,11 @@ namespace TSN.PowerGuard
                 case MonitorState.Paused when status.PausedUntil.HasValue:
                     return translator.Format(key, FormatTimeOfDay(status.PausedUntil.Value));
                 case MonitorState.Manual when status.ShutdownAt.HasValue:
-                    return translator.Format(_manualLimitKey, FormatTimeOfDay(status.ShutdownAt.Value));
+                    return translator.Format(GetActionKey(session, _manualLimitKey), FormatTimeOfDay(status.ShutdownAt.Value));
                 case MonitorState.FinalWarning when status.ShutdownAt.HasValue:
-                    return translator.Format(key, FormatTimeOfDay(status.ShutdownAt.Value));
+                    return translator.Format(GetActionKey(session, key), FormatTimeOfDay(status.ShutdownAt.Value));
+                case MonitorState.ShuttingDown:
+                    return translator[GetActionKey(session, key)];
                 case MonitorState.Switching:
                 case MonitorState.Switched:
                 case MonitorState.UnknownNetwork:

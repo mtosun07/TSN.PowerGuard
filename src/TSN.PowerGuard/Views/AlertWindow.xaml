@@ -26,8 +26,8 @@
                 </StackPanel>
                 <WrapPanel HorizontalAlignment="Center">
                     <Button x:Name="_manual" Style="{StaticResource AlertButton}" FontSize="20" Content="{l:Text alert.manual}" Click="OnManualClick" />
-                    <Button x:Name="_stop" Style="{StaticResource AlertButton}" FontSize="20" Content="{l:Text alert.finalStop}" Click="OnStopClick" />
-                    <Button Style="{StaticResource AlertButton}" FontSize="20" Content="{l:Text alert.shutdownNow}" Click="OnShutdownClick" />
+                    <Button x:Name="_stop" Style="{StaticResource AlertButton}" FontSize="20" Click="OnStopClick" />
+                    <Button x:Name="_shutdownNow" Style="{StaticResource AlertButton}" FontSize="20" Click="OnShutdownClick" />
                 </WrapPanel>
             </StackPanel>
         </StackPanel>

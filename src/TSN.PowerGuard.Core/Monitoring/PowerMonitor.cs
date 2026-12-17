@@ -63,7 +63,7 @@ namespace TSN.PowerGuard.Monitoring
             _unassignedWifiName = string.Empty;
             _unknownNetworkName = string.Empty;
             _armFrom = _clock.Elapsed - uptime;
-            _status = new MonitorStatus(_clock.Now, MonitorState.None, string.Empty, false, _settings.PowerWatcherEnabled, _settings.TestMode, string.Empty, false, false, _devices, null, null, null, AlertKind.None, null);
+            _status = new MonitorStatus(_clock.Now, MonitorState.None, string.Empty, false, _settings.PowerWatcherEnabled, _settings.TestMode, string.Empty, false, false, _devices, null, null, null, AlertKind.None, null, false);
         }
 
 
@@ -300,7 +300,7 @@ namespace TSN.PowerGuard.Monitoring
             var time = _clock.Now;
             var shutdownAt = _warningDeadline ?? _manual?.ForceAt;
             var alert = _warningDeadline.HasValue ? AlertKind.Warning : _manual == null || (_manual.ClosedAt.HasValue && !_manual.FinalShown) ? AlertKind.None : _manual.FinalShown ? AlertKind.FinalWarning : AlertKind.Manual;
-            _status = new MonitorStatus(time, _state, _stateArgument, _armed, _settings.PowerWatcherEnabled, _settings.TestMode, _connectedWifiProfile, _wifiLocationDenied, _wokenAdapters.Count > 0, _devices, ToLocal(_downSince, elapsed, time), ToLocal(_pauseUntil, elapsed, time), ToLocal(shutdownAt, elapsed, time), alert, shutdownAt.HasValue ? (int?)Math.Max(0, (int)Math.Ceiling((shutdownAt.Value - elapsed).TotalSeconds)) : null);
+            _status = new MonitorStatus(time, _state, _stateArgument, _armed, _settings.PowerWatcherEnabled, _settings.TestMode, _connectedWifiProfile, _wifiLocationDenied, _wokenAdapters.Count > 0, _devices, ToLocal(_downSince, elapsed, time), ToLocal(_pauseUntil, elapsed, time), ToLocal(shutdownAt, elapsed, time), alert, shutdownAt.HasValue ? (int?)Math.Max(0, (int)Math.Ceiling((shutdownAt.Value - elapsed).TotalSeconds)) : null, _settings.HibernateInsteadOfShutdown && _shutdown.CanHibernate);
             if (_unassignedWifiName.Length > 0 && !_downSince.HasValue && alert == AlertKind.None)
                 _status = _status.WithUnassignedWifi(_unassignedWifiName, _suggestedDeviceId);
             StatusChanged?.Invoke(this, EventArgs.Empty);

@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- When **Hibernate instead of shutting down** is on and Windows can hibernate, the warnings, buttons and status texts say that the computer will be hibernated instead of shut down. The help texts of **Shut down at the UPS limit** and **Force programs to close** explain how they work together with hibernation.
+
 ## [2.3.0] - 2026-12-17
 
 ### Added
