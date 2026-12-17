@@ -160,7 +160,7 @@ namespace TSN.PowerGuard.Views
                     _installUpdateButton.Content = translator.Format("settings.installUpdateBtn", versionText);
                     _updateTermsLink.NavigateUri = ReleaseChecker.GetVersionTermsUri(result.Release.Version, IsTurkish());
                     _updateTermsLinkText.Text = translator.Format("settings.updateTermsLink", versionText);
-                    _updateTermsAcceptText.Text = translator.Format("settings.updateTermsAccept", versionText);
+                    _updateTermsAccepted.Content = translator.Format("settings.updateTermsAccept", versionText);
                     _updateTermsPanel.Visibility = Visibility.Visible;
                     if (result.Release.ReleasePageUri != null)
                         _releasePageButton.Visibility = Visibility.Visible;

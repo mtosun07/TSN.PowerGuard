@@ -63,7 +63,7 @@
                     <TextBlock x:Name="_updateStatusText" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
                     <StackPanel x:Name="_updateTermsPanel" Margin="0,8,0,0" Visibility="Collapsed">
                         <TextBlock TextWrapping="Wrap"><Hyperlink x:Name="_updateTermsLink" RequestNavigate="OnLinkNavigate"><Run x:Name="_updateTermsLinkText" /></Hyperlink></TextBlock>
-                        <CheckBox x:Name="_updateTermsAccepted" Checked="OnUpdateTermsChanged" Unchecked="OnUpdateTermsChanged" Margin="0,6,0,0"><TextBlock x:Name="_updateTermsAcceptText" TextWrapping="Wrap" /></CheckBox>
+                        <CheckBox x:Name="_updateTermsAccepted" Checked="OnUpdateTermsChanged" Unchecked="OnUpdateTermsChanged" Margin="0,6,0,0" />
                         <WrapPanel>
                             <Button x:Name="_installUpdateButton" Style="{StaticResource AccentButton}" Click="OnInstallUpdateClick" Margin="0,8,0,4" />
                         </WrapPanel>
