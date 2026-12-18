@@ -67,6 +67,7 @@
   "event.PG2107": "İnternet gözcüsü duraklatıldı.",
   "event.PG2108": "Geçici ağ önceliği eski hâline döndürüldü.",
   "event.PG2109": "İnternet gözcüsünde beklenmeyen bir hata oluştu; denetim kısa süre sonra yinelenecek: {0}",
+  "event.PG2110": "Listede interneti çalışan ağ yok ve bilgisayar hiçbir ağa bağlı değil. Sonraki deneme {0} dakika sonra.",
   "event.PG2201": "1.0 sürümü ayarları yedeklenerek 2.0 biçimine aktarıldı.",
   "state.disabled": "Kapalı",
   "state.paused": "Uyarı ve kapatma {0} saatine kadar duraklatıldı (cihazlar izlenmeye devam ediyor)",

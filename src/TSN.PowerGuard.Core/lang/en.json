@@ -67,6 +67,7 @@
   "event.PG2107": "Internet watcher paused.",
   "event.PG2108": "The temporary network priority was returned to its previous value.",
   "event.PG2109": "An unexpected error occurred in the internet watcher; the check is repeated shortly: {0}",
+  "event.PG2110": "No configured network has internet access and the computer is not connected to any network. Next attempt in {0} minute(s).",
   "event.PG2201": "Settings from version 1.0 were backed up and migrated to version 2.0.",
   "state.disabled": "Off",
   "state.paused": "Warning and shutdown paused until {0} (devices are still checked)",

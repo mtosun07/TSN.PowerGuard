@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.2] - 2026-12-18
+
+### Fixed
+
+- When the Wi-Fi connection was lost together with the internet, for example in a power cut, the log named the wireless adapter ("Wi-Fi") as the network the computer stays on. It now writes that the computer is not connected to any network (`PG2110`).
+
 ## [2.4.1] - 2026-12-18
 
 ### Fixed
@@ -138,6 +144,7 @@ First public release.
 - English and Turkish user interface with separate language files.
 - Setup program in English and Turkish for Windows 7 SP1, Windows 8.1, Windows 10 and Windows 11.
 
+[2.4.2]: ../../releases/tag/v2.4.2
 [2.4.1]: ../../releases/tag/v2.4.1
 [2.4.0]: ../../releases/tag/v2.4.0
 [2.3.2]: ../../releases/tag/v2.3.2

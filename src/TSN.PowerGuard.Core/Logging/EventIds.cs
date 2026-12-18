@@ -134,6 +134,8 @@
         public const string InternetMetricRestored = "PG2108";
         /// <summary>An unexpected error occurred in a step of the internet watcher; the step is repeated shortly. Value: the error.</summary>
         public const string InternetWatcherError = "PG2109";
+        /// <summary>None of the tried networks had internet access and the computer is not connected to any network; backing off. Value: backoff minutes.</summary>
+        public const string InternetAllFailedNoNetwork = "PG2110";
         /// <summary>Settings from version 1.0 were backed up and migrated to version 2.0.</summary>
         public const string SettingsMigrated = "PG2201";
     }

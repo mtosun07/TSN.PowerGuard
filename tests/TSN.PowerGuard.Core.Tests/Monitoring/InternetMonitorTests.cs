@@ -135,6 +135,16 @@ namespace TSN.PowerGuard.Tests.Monitoring
             }
         }
         [TestMethod]
+        public void Tick_WifiDropsAndNoNetworkIsVisible_LogsThatNoNetworkIsConnectedInsteadOfTheAdapterName()
+        {
+            using (var env = new InternetEnv(CreateSettings(true)))
+            {
+                env.RouteStaysOnWifi = true;
+                env.RunUntil(40);
+                CollectionAssert.AreEqual(new[] { "PG2101", "PG2110|1" }, env.Events);
+            }
+        }
+        [TestMethod]
         public void Tick_NoOtherNetworkHasInternet_ReturnsToTheOriginalNetworkThatIsNotInTheList()
         {
             using (var env = new InternetEnv(CreateSettings(true)))
@@ -334,6 +344,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
             public List<MetricOverrideRecord> RestoredMetrics { get; } = new List<MetricOverrideRecord>();
             public MetricOverrideRecord PersistedMetric { get; set; }
             public bool WifiConnected { get; set; }
+            public bool RouteStaysOnWifi { get; set; }
             public string ConnectedProfile { get; set; } = string.Empty;
             public string ConnectedSsid { get; set; } = string.Empty;
             public bool EthernetMediaConnected { get; set; }
@@ -395,7 +406,7 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 return true;
             }
             public string GetProfileSsid(string profile) => profile ?? string.Empty;
-            public string FindAdapter(string address) => PersistedMetric != null ? PersistedMetric.AdapterId : EthernetMediaConnected && WorkingAdapters.Contains(WifiId.ToString("B")) ? _ethId : WifiConnected ? WifiId.ToString("B") : EthernetMediaConnected ? _ethId : null;
+            public string FindAdapter(string address) => PersistedMetric != null ? PersistedMetric.AdapterId : EthernetMediaConnected && WorkingAdapters.Contains(WifiId.ToString("B")) ? _ethId : WifiConnected || RouteStaysOnWifi ? WifiId.ToString("B") : EthernetMediaConnected ? _ethId : null;
             public bool IsUsable(string adapterId) => true;
             public bool IsAddressOnAdapterSubnet(string address, string adapterId) => false;
             public IReadOnlyList<PhysicalAdapterInfo> GetPhysicalAdapters() => new[] { new PhysicalAdapterInfo(WifiId.ToString("B"), "Wi-Fi", PhysicalAdapterKind.Wifi, true, WifiConnected), new PhysicalAdapterInfo(_ethId, "Ethernet", PhysicalAdapterKind.Ethernet, true, EthernetMediaConnected) };

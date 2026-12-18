@@ -173,7 +173,7 @@ namespace TSN.PowerGuard.Monitoring
             onBackup = index > 0;
             if (index >= 0)
                 return networks[index].Name;
-            return wifi == null ? physicalAdapters.FirstOrDefault(x => string.Equals(x.AdapterId, active, StringComparison.OrdinalIgnoreCase))?.Name ?? string.Empty : string.IsNullOrEmpty(wifi.ConnectedProfile) ? wifi.ConnectedSsid : wifi.ConnectedProfile;
+            return wifi == null ? physicalAdapters.FirstOrDefault(x => x.Kind == PhysicalAdapterKind.Ethernet && string.Equals(x.AdapterId, active, StringComparison.OrdinalIgnoreCase))?.Name ?? string.Empty : string.IsNullOrEmpty(wifi.ConnectedProfile) ? wifi.ConnectedSsid : wifi.ConnectedProfile;
         }
         private void RememberOriginalConnection(IReadOnlyList<WifiAdapterState> wifiAdapters)
         {
@@ -276,7 +276,7 @@ namespace TSN.PowerGuard.Monitoring
         }
         private TimeSpan CompleteFailedSwitchRound(TimeSpan now, IReadOnlyList<WifiAdapterState> wifiAdapters)
         {
-            var stayName = _noNetworkPlaceholder;
+            var stayName = string.Empty;
             if (!string.IsNullOrEmpty(_originalName))
             {
                 stayName = _originalName;
@@ -317,7 +317,10 @@ namespace TSN.PowerGuard.Monitoring
             ResetSwitchState();
             _state = InternetState.Offline;
             _stateArgument = string.Empty;
-            _log.Write(EventIds.InternetAllFailedBackoff, stayName, waitMinutes);
+            if (stayName.Length == 0)
+                _log.Write(EventIds.InternetAllFailedNoNetwork, waitMinutes);
+            else
+                _log.Write(EventIds.InternetAllFailedBackoff, stayName, waitMinutes);
             return PollInterval;
         }
         private TimeSpan ContinueSwitchPhase(TimeSpan now, IReadOnlyList<MonitoredNetwork> networks, IReadOnlyList<PhysicalAdapterInfo> physicalAdapters, IReadOnlyList<WifiAdapterState> wifiAdapters)

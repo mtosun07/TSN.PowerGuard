@@ -299,6 +299,7 @@ The description is written in the language selected at that moment, so the file 
 | PG2107 | Internet watcher paused |
 | PG2108 | Temporary wired network priority restored |
 | PG2109 | Unexpected error in the internet watcher; the check is repeated shortly |
+| PG2110 | No configured network has internet access and no network is connected; backing off |
 | PG2201 | Settings from version 1.0 backed up and migrated to version 2.0 |
 
 ## Files
@@ -396,7 +397,7 @@ In PowerShell:
 ```powershell
 git clone https://github.com/mtosun07/TSN.PowerGuard.git
 cd TSN.PowerGuard
-git checkout v2.4.1
+git checkout v2.4.2
 dotnet build TSN.PowerGuard.sln -c Release
 dotnet test TSN.PowerGuard.sln -c Release --no-build
 & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\TSN.PowerGuard.iss

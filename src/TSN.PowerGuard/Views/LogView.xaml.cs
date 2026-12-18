@@ -116,6 +116,7 @@ namespace TSN.PowerGuard.Views
                 case EventIds.AllDevicesDown:
                 case EventIds.InternetConnectionLost:
                 case EventIds.InternetAllFailedBackoff:
+                case EventIds.InternetAllFailedNoNetwork:
                 case EventIds.WifiLocationDenied:
                 case EventIds.OtherDeviceAtAddress:
                 case EventIds.UnknownNetwork:
