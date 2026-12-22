@@ -473,7 +473,7 @@ The program makes these connections:
 
 ## Support the project
 
-TSN PowerGuard is free. A donation is voluntary and unlocks no additional features. Donations can be made on [GitHub Sponsors](https://github.com/sponsors/mtosun07). The **Donate** button in the **About** tab opens this section.
+TSN PowerGuard is free. A donation is voluntary and unlocks no additional features. Donations can be made on [GitHub Sponsors](https://github.com/sponsors/mtosun07). The **Donate** button in the **About** tab opens that page.
 
 ## License
 
