@@ -1,4 +1,5 @@
 ﻿using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -112,7 +113,7 @@ namespace TSN.PowerGuard
             }
             var content = new FileStream(targetPath, FileMode.Open, FileAccess.Read, FileShare.Read);
             if (ReleaseChecker.VerifySha256(content, sha256))
-                return new VerifiedSetup(targetPath, content);
+                return new VerifiedSetup(content);
             content.Dispose();
             DeleteFolderQuietly(folder);
             return null;
@@ -121,28 +122,42 @@ namespace TSN.PowerGuard
 
     /// <summary>
     /// A setup file that was verified with the signature of the developer. The file is kept open for reading, so that no other program can
-    /// change or replace it between the verification and the start of the setup.
+    /// change or replace it between the verification and the start of the setup. It is started from the path that Windows reports for the
+    /// open file, because a folder on the path it was opened with could be a link that is changed meanwhile; the folders on the reported path
+    /// cannot be renamed while the file is open.
     /// </summary>
     internal sealed class VerifiedSetup : IDisposable
     {
-        public VerifiedSetup(string path, FileStream content)
+        public VerifiedSetup(FileStream content)
         {
-            _path = path;
             _content = content;
         }
 
 
 
         private const string _silentInstallArguments = "/SP- /SILENT /REOPEN";
+        private const string _devicePrefix = @"\\?\";
+        private const string _deviceNetworkPrefix = @"\\?\UNC\";
+        private const string _networkPrefix = @"\\";
+        private const int _maximumPathLength = 32768;
 
-        private readonly string _path;
         private readonly FileStream _content;
 
 
 
+        private string GetFinalPath()
+        {
+            var buffer = new char[_maximumPathLength];
+            var length = NativeMethods.GetFinalPathNameByHandle(_content.SafeFileHandle, buffer, _maximumPathLength, 0);
+            if (length == 0 || length >= _maximumPathLength)
+                throw new Win32Exception();
+            var path = new string(buffer, 0, (int)length);
+            return path.StartsWith(_deviceNetworkPrefix, StringComparison.OrdinalIgnoreCase) ? _networkPrefix + path.Substring(_deviceNetworkPrefix.Length) : path.StartsWith(_devicePrefix, StringComparison.Ordinal) ? path.Substring(_devicePrefix.Length) : path;
+        }
+
         public void Launch()
         {
-            using (Process.Start(new ProcessStartInfo { FileName = _path, Arguments = _silentInstallArguments, UseShellExecute = true }))
+            using (Process.Start(new ProcessStartInfo { FileName = GetFinalPath(), Arguments = _silentInstallArguments, UseShellExecute = true }))
             {
             }
         }

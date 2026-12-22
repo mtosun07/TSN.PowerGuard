@@ -72,6 +72,7 @@
   "event.PG2202": "The settings file could not be read, so the computer is not protected. It is tried again every {0} s.",
   "event.PG2203": "The settings file was read; protection continues with the saved settings.",
   "event.PG2204": "The settings could not be saved: {0}",
+  "event.PG2205": "The settings file could not be read. Protection continues with the copy of the last settings; the file is tried again every {0} s.",
   "event.PG2301": "The channel to the application could not be opened ({0}). Warnings cannot be shown until it opens; the computer is still shut down in an outage.",
   "event.PG2302": "The channel to the application is open again.",
   "event.PG2303": "{0} more requests from Windows session {1} were refused because only administrators may make them.",

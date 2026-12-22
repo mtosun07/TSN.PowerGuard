@@ -144,6 +144,8 @@
         public const string SettingsReadLater = "PG2203";
         /// <summary>The settings sent by the application could not be written, so the previous ones stay in effect. Value: the error.</summary>
         public const string SettingsSaveFailed = "PG2204";
+        /// <summary>The settings file could not be read when the service started, so the service uses its own copy and tries the file again. Value: the seconds between two attempts.</summary>
+        public const string SettingsCopyUsed = "PG2205";
         /// <summary>The channel to the applications could not be opened, so no warning can be shown; it is tried again. Value: the reason.</summary>
         public const string ChannelBlocked = "PG2301";
         /// <summary>The channel to the applications was opened after all.</summary>

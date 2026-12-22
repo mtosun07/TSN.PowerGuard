@@ -1,5 +1,7 @@
 ﻿using System;
 using System.IO;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using TSN.PowerGuard.Json;
 
@@ -11,6 +13,23 @@ namespace TSN.PowerGuard.Configuration
         private const string _temporarySuffix = ".tmp";
 
 
+
+        private static FileSecurity CreateCopySecurity()
+        {
+            var security = new FileSecurity();
+            security.SetAccessRuleProtection(true, false);
+            using (var identity = WindowsIdentity.GetCurrent())
+                security.AddAccessRule(new FileSystemAccessRule(identity.User, FileSystemRights.FullControl, AccessControlType.Allow));
+            security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), FileSystemRights.FullControl, AccessControlType.Allow));
+            return security;
+        }
+        private static void Replace(string temporaryPath, string path)
+        {
+            if (File.Exists(path))
+                File.Replace(temporaryPath, path, null);
+            else
+                File.Move(temporaryPath, path);
+        }
 
         /// <summary>Reads the settings file.</summary>
         /// <param name="path">The path of the settings file.</param>
@@ -76,10 +95,30 @@ namespace TSN.PowerGuard.Configuration
             var temporaryPath = fullPath + _temporarySuffix;
             Directory.CreateDirectory(Path.GetDirectoryName(fullPath));
             File.WriteAllText(temporaryPath, settings.ToJson().ToString(true), new UTF8Encoding(true));
-            if (File.Exists(fullPath))
-                File.Replace(temporaryPath, fullPath, null);
-            else
-                File.Move(temporaryPath, fullPath);
+            Replace(temporaryPath, fullPath);
+        }
+        /// <summary>
+        /// Writes a copy of the settings that only administrators and the account that writes it can open. Every user can read the
+        /// settings file, and with it keep the file locked; the copy cannot be locked by them.
+        /// </summary>
+        /// <param name="path">The path of the copy. Its folder must exist.</param>
+        /// <param name="settings">The settings to write.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="path"/> or <paramref name="settings"/> is <see langword="null"/>.</exception>
+        /// <exception cref="IOException">The file cannot be written.</exception>
+        /// <exception cref="UnauthorizedAccessException">The caller is not allowed to write the file.</exception>
+        public static void SaveCopy(string path, PowerGuardSettings settings)
+        {
+            if (path == null)
+                throw new ArgumentNullException(nameof(path));
+            if (settings == null)
+                throw new ArgumentNullException(nameof(settings));
+            var fullPath = Path.GetFullPath(path);
+            var temporaryPath = fullPath + _temporarySuffix;
+            File.Delete(temporaryPath);
+            using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileSystemRights.Write, FileShare.None, 4096, FileOptions.None, CreateCopySecurity()))
+            using (var writer = new StreamWriter(stream, new UTF8Encoding(true)))
+                writer.Write(settings.ToJson().ToString(true));
+            Replace(temporaryPath, fullPath);
         }
     }
 }

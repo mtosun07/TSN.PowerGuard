@@ -2,7 +2,14 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.5.1] - 2026-12-22
+
+### Security
+
+- **Data folder:** the setup no longer repairs an existing data folder. It creates a new one with the final permissions, copies the settings, the state and the event log into it and removes the old one, so that a program that still holds the old folder open has no access to the new one. Other files in the old folder are kept there, and the setup names the folder.
+- **Settings:** the service keeps a copy of the settings that only the system and administrators can open. If the settings file cannot be read when the service starts, for example because another program keeps it locked, protection continues with this copy (`PG2205`).
+- **Updates:** the verified setup file is started from its real path, so that a link on the way to it cannot lead to another file.
+- **Releases:** only a pushed version tag produces an attestation; the release workflow started by hand does not.
 
 ### Changed
 
@@ -14,6 +21,7 @@ All notable changes to this project are documented in this file. The format foll
 ### Fixed
 
 - An update check that received no answer in time left "Checking GitHub Releases..." on the screen.
+- The service could end with an error if it was stopped while it was trying to read the settings file again.
 
 ## [2.5.0] - 2026-12-22
 
@@ -204,6 +212,7 @@ First public release.
 - English and Turkish user interface with separate language files.
 - Setup program in English and Turkish for Windows 7 SP1, Windows 8.1, Windows 10 and Windows 11.
 
+[2.5.1]: ../../releases/tag/v2.5.1
 [2.5.0]: ../../releases/tag/v2.5.0
 [2.4.3]: ../../releases/tag/v2.4.3
 [2.4.2]: ../../releases/tag/v2.4.2

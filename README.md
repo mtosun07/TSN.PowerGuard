@@ -301,9 +301,10 @@ The description is written in the language selected at that moment, so the file 
 | PG2109 | Unexpected error in the internet watcher; the check is repeated shortly |
 | PG2110 | No configured network has internet access and no network is connected; backing off |
 | PG2201 | Settings from version 1.0 backed up and migrated to version 2.0 |
-| PG2202 | The settings file could not be read when the service started; the computer is not protected, and the file is tried again every 5 seconds |
+| PG2202 | The settings file could not be read when the service started, and there is no copy of the last settings; the computer is not protected, and the file is tried again every 5 seconds |
 | PG2203 | The settings file was read after all; protection continues with the saved settings |
 | PG2204 | The settings could not be saved; the previous settings stay in effect |
+| PG2205 | The settings file could not be read when the service started; protection continues with the copy of the last settings, and the file is tried again every 5 seconds |
 | PG2301 | The channel to the application could not be opened, for example because another program uses its name; warnings cannot be shown until it opens, but the computer is still shut down in an outage |
 | PG2302 | The channel to the application is open again |
 | PG2303 | More requests from users who are not administrators were refused; the count covers one minute |
@@ -319,13 +320,14 @@ The description is written in the language selected at that moment, so the file 
 | `%ProgramFiles%\TSN PowerGuard\lang\` | Language files |
 | `%ProgramFiles%\TSN PowerGuard\LICENSE.txt`, `TERMS.txt`, `TERMS.tr.txt` | License and the terms of use of the installed version |
 | `%ProgramData%\TSN.PowerGuard\config.json` | Settings (version 2 schema; `config.v1.bak.json` backup if migrated) |
+| `%ProgramData%\TSN.PowerGuard\config.last.json` | Copy of the last settings, used by the service when `config.json` cannot be read |
 | `%ProgramData%\TSN.PowerGuard\log.txt`, `log.old.txt` | Event log (local time, `yyyy-MM-dd HH:mm:ss`) |
 | `%ProgramData%\TSN.PowerGuard\devices.json` | Learned device identities (hardware address and current IP address), written only by the service |
 | `%ProgramData%\TSN.PowerGuard\state.json` | Active pauses (and whether a pause ends when power returns), temporary woken adapter state, and wired metric override state |
 | `%ProgramData%\TSN.PowerGuard\sessions.json` | While the service is stopped: the Windows sessions in which the application was running, so that it can be started there again after an update |
 | `%LOCALAPPDATA%\TSN.PowerGuard\update.json` | Per user: the time of the last automatic update check and the last announced version |
 
-The data folder can be read by every user and written only by the system and by administrators. The setup creates it with these permissions and restores them at every update; a folder at that place that does not belong to an administrator, or that is a link to another place, is renamed and not used. The application talks to the service over a local named pipe that cannot be reached from the network; who may do what is described under [Security model](#security-model).
+The data folder can be read by every user and written only by the system and by administrators; `config.last.json` can be read only by them as well. At every update, the setup creates the folder again with these permissions, copies the files listed above into it and removes the old folder. Other files are not copied; if there are any, the old folder is kept under another name, and the setup shows its name. If the folder or a file in it is open in another program, the setup stops before it changes anything. A folder at that place that does not belong to an administrator, or that is a link to another place, is renamed and not used. The application talks to the service over a local named pipe that cannot be reached from the network; who may do what is described under [Security model](#security-model).
 
 All times are local system time. The manager shows dates and times in the system's regional format.
 
@@ -413,7 +415,7 @@ In PowerShell:
 ```powershell
 git clone https://github.com/mtosun07/TSN.PowerGuard.git
 cd TSN.PowerGuard
-git checkout v2.5.0
+git checkout v2.5.1
 dotnet build TSN.PowerGuard.sln -c Release
 dotnet test TSN.PowerGuard.sln -c Release --no-build
 & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\TSN.PowerGuard.iss

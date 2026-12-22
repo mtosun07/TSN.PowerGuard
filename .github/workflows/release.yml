@@ -139,7 +139,7 @@ jobs:
 
   attest:
     name: Attest the setup file
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: setup
     runs-on: ubuntu-latest
     timeout-minutes: 10

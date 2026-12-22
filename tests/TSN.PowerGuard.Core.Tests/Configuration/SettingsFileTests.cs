@@ -1,5 +1,7 @@
 ﻿using System.IO;
 using System.Linq;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TSN.PowerGuard.Configuration;
@@ -93,6 +95,21 @@ namespace TSN.PowerGuard.Tests.Configuration
                     Assert.ThrowsException<IOException>(() => SettingsFile.Save(path, new PowerGuardSettings { OutageSeconds = 40 }));
                 Assert.IsTrue(SettingsFile.TryLoad(path, out var settings));
                 Assert.AreEqual(30, settings.OutageSeconds);
+            }
+        }
+        [TestMethod]
+        public void SaveCopy_NewThenExistingCopy_KeepsOtherUsersOut()
+        {
+            using (var folder = new TemporaryFolder())
+            using (var identity = WindowsIdentity.GetCurrent())
+            {
+                var path = folder.Combine("config.last.json");
+                SettingsFile.SaveCopy(path, new PowerGuardSettings { OutageSeconds = 30 });
+                SettingsFile.SaveCopy(path, new PowerGuardSettings { OutageSeconds = 40 });
+                Assert.IsTrue(SettingsFile.TryLoad(path, out var settings));
+                Assert.AreEqual(40, settings.OutageSeconds);
+                var allowed = File.GetAccessControl(path).GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Select(x => x.IdentityReference).Distinct().ToArray();
+                CollectionAssert.AreEquivalent(new[] { identity.User, new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null) }, allowed);
             }
         }
     }

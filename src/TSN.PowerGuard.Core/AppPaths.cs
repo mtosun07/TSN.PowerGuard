@@ -26,6 +26,8 @@ namespace TSN.PowerGuard
         public static bool IsCustomPipe => !string.Equals(_pipeName, IpcServer.DefaultPipeName, StringComparison.OrdinalIgnoreCase);
         /// <summary>Gets the path of the settings file.</summary>
         public static string ConfigFile => Path.Combine(DataDirectory, "config.json");
+        /// <summary>Gets the path of the copy of the settings file that only the service and administrators can open. The service uses it when the settings file cannot be read.</summary>
+        public static string ConfigCopyFile => Path.Combine(DataDirectory, "config.last.json");
         /// <summary>Gets the path of the backup created when version 1.0 settings are migrated to 2.0.</summary>
         public static string LegacyConfigBackupFile => Path.Combine(DataDirectory, "config.v1.bak.json");
         /// <summary>Gets the path of the file in which the watcher keeps the state that must survive its own restart.</summary>

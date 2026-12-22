@@ -128,6 +128,7 @@ namespace TSN.PowerGuard.Views
                 case EventIds.InternetPaused:
                 case EventIds.InternetWatcherError:
                 case EventIds.EventsLost:
+                case EventIds.SettingsCopyUsed:
                     return "\u25B2";
                 default:
                     return "\u25CF";

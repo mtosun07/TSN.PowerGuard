@@ -31,7 +31,7 @@ namespace TSN.PowerGuard.Service
             _bootTime = SystemClock.BootTime;
             _log = new EventLogFile(AppPaths.LogFile, AppPaths.OldLogFile, () => DateTime.Now);
             _refusals = new RefusedRequestLog(_log, () => _uptime.Elapsed);
-            _settings = LoadSettings(out _migratedLegacy, out _settingsUnread);
+            _settings = LoadSettings(out _migratedLegacy, out _settingsUnread, out _settingsFromCopy);
             ApplyPresentation(_settings);
             var clock = new SystemClock();
             var pinger = new Pinger();
@@ -72,6 +72,7 @@ namespace TSN.PowerGuard.Service
         private readonly Thread _internetThread;
         private readonly Timer _settingsTimer;
         private readonly bool _migratedLegacy;
+        private readonly bool _settingsFromCopy;
         private volatile Translator _translator;
         private PowerGuardSettings _settings;
         private DateTime? _savedPowerPause;
@@ -100,6 +101,7 @@ namespace TSN.PowerGuard.Service
                     lock (_gate)
                     {
                         SettingsFile.Save(AppPaths.ConfigFile, settings);
+                        SaveSettingsCopy(settings);
                         _settings = settings;
                         _settingsUnread = false;
                         ApplyPresentation(settings);
@@ -117,17 +119,19 @@ namespace TSN.PowerGuard.Service
                 }
             channel.Send(IpcMessage.SaveResult(validation));
         }
-        /// <summary>Reads the settings file again when it could not be read at startup, for example because another program held it open. Without this the service would keep running without any device to watch.</summary>
+        /// <summary>Reads the settings file again when it could not be read at startup, for example because another program held it open. Without this the service would keep running with its copy of the settings, or without any device to watch if there is none.</summary>
         private void OnSettingsRetry(object state)
         {
             lock (_gate)
             {
+                if (_state == 2)
+                    return;
                 if (!_settingsUnread)
                 {
                     _settingsTimer.Change(Timeout.Infinite, Timeout.Infinite);
                     return;
                 }
-                var settings = LoadSettings(out var migratedLegacy, out var unread);
+                var settings = LoadSettings(out var migratedLegacy, out var unread, out _);
                 if (unread)
                     return;
                 _settingsUnread = false;
@@ -225,16 +229,29 @@ namespace TSN.PowerGuard.Service
             }
         }
 
-        private static PowerGuardSettings LoadSettings(out bool migratedLegacy, out bool unread)
+        /// <summary>Writes the copy of the settings that is used when the settings file cannot be read. The settings file itself was written or read before, so a copy that cannot be written is not a failure.</summary>
+        private static void SaveSettingsCopy(PowerGuardSettings settings)
+        {
+            try
+            {
+                SettingsFile.SaveCopy(AppPaths.ConfigCopyFile, settings);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+            }
+        }
+        private static PowerGuardSettings LoadSettings(out bool migratedLegacy, out bool unread, out bool isCopy)
         {
             migratedLegacy = false;
             unread = false;
+            isCopy = false;
             if (File.Exists(AppPaths.ConfigFile))
             {
                 if (!SettingsFile.TryLoad(AppPaths.ConfigFile, out var loaded, out migratedLegacy))
                 {
                     unread = true;
-                    return new PowerGuardSettings();
+                    isCopy = File.Exists(AppPaths.ConfigCopyFile) && SettingsFile.TryLoad(AppPaths.ConfigCopyFile, out loaded);
+                    return isCopy ? loaded : new PowerGuardSettings();
                 }
                 if (migratedLegacy)
                     try
@@ -245,6 +262,7 @@ namespace TSN.PowerGuard.Service
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                     {
                     }
+                SaveSettingsCopy(loaded);
                 return loaded;
             }
             var settings = new PowerGuardSettings();
@@ -254,6 +272,7 @@ namespace TSN.PowerGuard.Service
             try
             {
                 SettingsFile.Save(AppPaths.ConfigFile, settings);
+                SaveSettingsCopy(settings);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
@@ -272,7 +291,7 @@ namespace TSN.PowerGuard.Service
                 _log.Write(EventIds.SettingsMigrated);
             if (_settingsUnread)
             {
-                _log.Write(EventIds.SettingsUnreadable, (int)_settingsRetry.TotalSeconds);
+                _log.Write(_settingsFromCopy ? EventIds.SettingsCopyUsed : EventIds.SettingsUnreadable, (int)_settingsRetry.TotalSeconds);
                 _settingsTimer.Change(_settingsRetry, _settingsRetry);
             }
             var powerPause = WatcherStateFile.LoadPowerPause(AppPaths.StateFile, DateTime.Now, _bootTime);
@@ -299,8 +318,10 @@ namespace TSN.PowerGuard.Service
             if (state == 2)
                 return;
             lock (_gate)
+            {
                 _settingsUnread = false;
-            _settingsTimer.Dispose();
+                _settingsTimer.Dispose();
+            }
             if (state == 1)
                 ApplicationSessionsFile.Save(AppPaths.SessionsFile, _server.Sessions, _bootTime);
             _cancellation.Cancel();
