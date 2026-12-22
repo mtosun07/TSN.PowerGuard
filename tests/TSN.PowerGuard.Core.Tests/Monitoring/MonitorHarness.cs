@@ -134,6 +134,12 @@ namespace TSN.PowerGuard.Tests.Monitoring
             _monitor.Pause(duration);
             Signal();
         }
+        public void PauseWarning(params TimeSpan[] durations)
+        {
+            foreach (var duration in durations)
+                _monitor.PauseWarning(duration);
+            Signal();
+        }
         public void Resume()
         {
             _monitor.Resume();

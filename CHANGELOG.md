@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.3] - 2026-12-22
+
+### Security
+
+- **Data folder:** the setup now creates `%ProgramData%\TSN.PowerGuard` with its final permissions before anything is written to it, and removes every other permission from an existing one. A folder that does not belong to an administrator, or that is a link to another place, is renamed and not used. Installing this version also restores the permissions of existing installations, so updating is recommended.
+- **Pauses:** a user who is not an administrator can pause only while a warning is open, and such a pause always ends when the power returns.
+- **Updates:** the downloaded setup file is kept locked from its verification until it has started.
+
+### Fixed
+
+- If the settings file could not be read when the service started, for example because another program held it open, the service ran without any device to watch until it was restarted. It now logs this (`PG2202`) and tries the file again every 5 seconds until it can be read (`PG2203`).
+- Two devices with the same identifier in the settings file no longer keep the power watcher from working.
+- An update is not started if an outage begins while it is being downloaded, and a download that stops responding ends after 3 minutes with a message.
+- Closing the update check for a user who is not an administrator could end the application.
+
+### Changed
+
+- The copyright notice contains the website of the developer.
+
 ## [2.4.2] - 2026-12-18
 
 ### Fixed

@@ -446,6 +446,41 @@ namespace TSN.PowerGuard.Tests.Monitoring
             }
         }
         [TestMethod]
+        public void PauseWarning_SentTwiceDuringTheWarning_StillEndsWhenPowerReturns()
+        {
+            using (var harness = StartOutage(CreateSettings()))
+            {
+                harness.RunUntil(110);
+                harness.PauseWarning(TimeSpan.FromMinutes(60), TimeSpan.FromDays(7));
+                Assert.AreEqual(MonitorHarness.Start.AddSeconds(110).AddMinutes(60), harness.Status.PausedUntil);
+                harness.Up.Add(_modem);
+                harness.RunUntil(200);
+                Assert.IsNull(harness.Status.PausedUntil);
+            }
+        }
+        [TestMethod]
+        public void PauseWarning_NoWarningIsOpen_DoesNotPause()
+        {
+            using (var harness = StartOutage(CreateSettings()))
+            {
+                harness.RunUntil(50);
+                harness.PauseWarning(TimeSpan.FromMinutes(60));
+                Assert.IsNull(harness.Status.PausedUntil);
+                harness.RunUntil(110);
+                Assert.AreEqual(1, harness.Count("PG1031"));
+            }
+        }
+        [TestMethod]
+        public void Tick_TwoDevicesHaveTheSameId_StillWarnsAboutTheOutage()
+        {
+            using (var harness = StartOutage(new PowerGuardSettings { Devices = new[] { PingDevice("d1", "Modem", _modem), PingDevice("d1", "Repeater", _repeater) } }))
+            {
+                harness.RunUntil(110);
+                Assert.AreEqual(0, harness.Count("PG1052"));
+                Assert.AreEqual(1, harness.Count("PG1031"));
+            }
+        }
+        [TestMethod]
         public void Pause_DurationOutOfRange_IsRejectedOrLimitedToOneWeek()
         {
             using (var harness = new MonitorHarness(CreateSettings()))

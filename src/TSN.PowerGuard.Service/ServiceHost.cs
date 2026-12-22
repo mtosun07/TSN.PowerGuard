@@ -29,7 +29,7 @@ namespace TSN.PowerGuard.Service
             _gate = new object();
             _bootTime = SystemClock.BootTime;
             _log = new EventLogFile(AppPaths.LogFile, AppPaths.OldLogFile, () => DateTime.Now);
-            _settings = LoadSettings(out _migratedLegacy);
+            _settings = LoadSettings(out _migratedLegacy, out _settingsUnread);
             ApplyPresentation(_settings);
             var clock = new SystemClock();
             var pinger = new Pinger();
@@ -41,6 +41,7 @@ namespace TSN.PowerGuard.Service
             _cancellation = new CancellationTokenSource();
             _thread = new Thread(Watch) { IsBackground = true, Name = nameof(PowerMonitor) };
             _internetThread = new Thread(WatchInternet) { IsBackground = true, Name = nameof(InternetMonitor) };
+            _settingsTimer = new Timer(OnSettingsRetry);
         }
 
 
@@ -51,6 +52,7 @@ namespace TSN.PowerGuard.Service
         private const int _versionFieldCount = 3;
 
         private static readonly TimeSpan _stopTimeout = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan _settingsRetry = TimeSpan.FromSeconds(5);
         private static readonly string _serviceVersion = typeof(ServiceHost).Assembly.GetName().Version.ToString(_versionFieldCount);
 
         private readonly object _gate;
@@ -62,12 +64,14 @@ namespace TSN.PowerGuard.Service
         private readonly CancellationTokenSource _cancellation;
         private readonly Thread _thread;
         private readonly Thread _internetThread;
+        private readonly Timer _settingsTimer;
         private readonly bool _migratedLegacy;
         private volatile Translator _translator;
         private PowerGuardSettings _settings;
         private DateTime? _savedPowerPause;
         private DateTime? _savedInternetPause;
         private bool _savedPauseEndsWithPower;
+        private bool _settingsUnread;
         private int _state;
 
 
@@ -91,6 +95,7 @@ namespace TSN.PowerGuard.Service
                     {
                         SettingsFile.Save(AppPaths.ConfigFile, settings);
                         _settings = settings;
+                        _settingsUnread = false;
                         ApplyPresentation(settings);
                     }
                     _monitor.ApplySettings(settings);
@@ -104,6 +109,30 @@ namespace TSN.PowerGuard.Service
                     return;
                 }
             channel.Send(IpcMessage.SaveResult(validation));
+        }
+        /// <summary>Reads the settings file again when it could not be read at startup, for example because another program held it open. Without this the service would keep running without any device to watch.</summary>
+        private void OnSettingsRetry(object state)
+        {
+            lock (_gate)
+            {
+                if (!_settingsUnread)
+                {
+                    _settingsTimer.Change(Timeout.Infinite, Timeout.Infinite);
+                    return;
+                }
+                var settings = LoadSettings(out var migratedLegacy, out var unread);
+                if (unread)
+                    return;
+                _settingsUnread = false;
+                _settings = settings;
+                ApplyPresentation(settings);
+                _monitor.ApplySettings(settings);
+                _internetMonitor.ApplySettings(settings);
+                _log.Write(EventIds.SettingsReadLater);
+                if (migratedLegacy)
+                    _log.Write(EventIds.SettingsMigrated);
+                _server.Broadcast(IpcMessage.Settings(settings, _serviceVersion));
+            }
         }
         private void OnStatusChanged(object sender, EventArgs e)
         {
@@ -142,7 +171,10 @@ namespace TSN.PowerGuard.Service
                     e.Channel.Send(IpcMessage.Status(CombinedStatus()));
                     break;
                 case IpcMessageTypes.Pause when e.Message.TryGetMinutes(out var minutes):
-                    _monitor.Pause(TimeSpan.FromMinutes(minutes));
+                    if (e.Channel.IsAdministrator)
+                        _monitor.Pause(TimeSpan.FromMinutes(minutes));
+                    else
+                        _monitor.PauseWarning(TimeSpan.FromMinutes(minutes));
                     break;
                 case IpcMessageTypes.Resume:
                     _monitor.Resume();
@@ -176,13 +208,17 @@ namespace TSN.PowerGuard.Service
             }
         }
 
-        private static PowerGuardSettings LoadSettings(out bool migratedLegacy)
+        private static PowerGuardSettings LoadSettings(out bool migratedLegacy, out bool unread)
         {
             migratedLegacy = false;
+            unread = false;
             if (File.Exists(AppPaths.ConfigFile))
             {
                 if (!SettingsFile.TryLoad(AppPaths.ConfigFile, out var loaded, out migratedLegacy))
+                {
+                    unread = true;
                     return new PowerGuardSettings();
+                }
                 if (migratedLegacy)
                     try
                     {
@@ -215,6 +251,11 @@ namespace TSN.PowerGuard.Service
             _log.Write(EventIds.WatcherStarted, _serviceVersion);
             if (_migratedLegacy)
                 _log.Write(EventIds.SettingsMigrated);
+            if (_settingsUnread)
+            {
+                _log.Write(EventIds.SettingsUnreadable, (int)_settingsRetry.TotalSeconds);
+                _settingsTimer.Change(_settingsRetry, _settingsRetry);
+            }
             var powerPause = WatcherStateFile.LoadPowerPause(AppPaths.StateFile, DateTime.Now, _bootTime);
             if (powerPause.HasValue)
                 _monitor.Pause(powerPause.Value, WatcherStateFile.LoadPowerPauseEndsWithPower(AppPaths.StateFile));
@@ -234,6 +275,9 @@ namespace TSN.PowerGuard.Service
             var state = Interlocked.Exchange(ref _state, 2);
             if (state == 2)
                 return;
+            lock (_gate)
+                _settingsUnread = false;
+            _settingsTimer.Dispose();
             _cancellation.Cancel();
             var threadsStopped = state != 1 || (_thread.Join(_stopTimeout) && _internetThread.Join(_stopTimeout));
             if (state == 1 && threadsStopped)

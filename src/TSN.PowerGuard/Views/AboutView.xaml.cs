@@ -8,7 +8,6 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -52,6 +51,7 @@ namespace TSN.PowerGuard.Views
         private readonly UpdateService _updates;
         private CancellationTokenSource _updateCancellation;
         private ReleaseAssetInfo _pendingRelease;
+        private VerifiedSetup _verifiedSetup;
 
 
 
@@ -61,10 +61,14 @@ namespace TSN.PowerGuard.Views
             _serviceVersionText.Text = serviceVersion.Length == 0 ? _session.Translator["about.serviceUnknown"] : serviceVersion;
             _serviceMismatchText.Visibility = serviceVersion.Length != 0 && !string.Equals(serviceVersion, _appVersionText.Text, StringComparison.Ordinal) ? Visibility.Visible : Visibility.Collapsed;
         }
-        private void UpdateInstallButtonAvailability()
+        private bool IsOutageActive()
         {
             var status = _session.Status;
-            var outageActive = status != null && (status.Alert != AlertKind.None || status.DownSince.HasValue);
+            return status != null && (status.Alert != AlertKind.None || status.DownSince.HasValue);
+        }
+        private void UpdateInstallButtonAvailability()
+        {
+            var outageActive = IsOutageActive();
             _installUpdateButton.IsEnabled = _pendingRelease != null && !outageActive && _updateTermsAccepted.IsChecked == true;
             if (_pendingRelease != null && outageActive)
                 ShowUpdateStatus("▲ " + _session.Translator["settings.updateBlockedOutage"], _attentionBrush);
@@ -176,7 +180,7 @@ namespace TSN.PowerGuard.Views
             {
                 ShowUpdateStatus("✖ " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException)
             {
             }
             finally
@@ -188,8 +192,7 @@ namespace TSN.PowerGuard.Views
         {
             if (_pendingRelease == null || _updateTermsAccepted.IsChecked != true || !_session.CanChange)
                 return;
-            var status = _session.Status;
-            if (status != null && (status.Alert != AlertKind.None || status.DownSince.HasValue))
+            if (IsOutageActive())
             {
                 ShowUpdateStatus("▲ " + _session.Translator["settings.updateBlockedOutage"], _attentionBrush);
                 return;
@@ -204,11 +207,31 @@ namespace TSN.PowerGuard.Views
             ShowUpdateStatus(translator.Format("settings.updateDownloading", _pendingRelease.AssetName), _attentionBrush);
             try
             {
-                var verified = await UpdateService.DownloadVerifyAndLaunchAsync(_pendingRelease, token).ConfigureAwait(true);
-                if (verified)
-                    ShowUpdateStatus("✓ " + translator["settings.updateVerified"], _normalBrush);
-                else
+                _verifiedSetup?.Dispose();
+                _verifiedSetup = null;
+                var setup = await UpdateService.DownloadAndVerifyAsync(_pendingRelease, token).ConfigureAwait(true);
+                if (setup == null)
                     ShowUpdateStatus("✖ " + translator["settings.updateHashFailed"], _alarmBrush);
+                else if (token.IsCancellationRequested || !_session.CanChange || IsOutageActive())
+                {
+                    setup.Dispose();
+                    token.ThrowIfCancellationRequested();
+                    ShowUpdateStatus("▲ " + translator["settings.updateBlockedOutage"], _attentionBrush);
+                }
+                else
+                {
+                    _verifiedSetup = setup;
+                    setup.Launch();
+                    ShowUpdateStatus("✓ " + translator["settings.updateVerified"], _normalBrush);
+                }
+            }
+            catch (TimeoutException)
+            {
+                ShowUpdateStatus("✖ " + translator["settings.updateTimedOut"], _alarmBrush);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                ShowUpdateStatus("✖ " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
             }
             catch (HttpRequestException ex)
             {
@@ -222,7 +245,7 @@ namespace TSN.PowerGuard.Views
             {
                 ShowUpdateStatus("✖ " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException)
             {
             }
             finally
@@ -301,6 +324,7 @@ namespace TSN.PowerGuard.Views
             _session.StatusChanged -= OnSessionChanged;
             _updateCancellation?.Cancel();
             _updateCancellation?.Dispose();
+            _verifiedSetup?.Dispose();
             _updates.Dispose();
         }
     }

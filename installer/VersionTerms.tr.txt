@@ -1,7 +1,7 @@
-﻿TSN PowerGuard 2.4.2 Kullanım Koşulları
+﻿TSN PowerGuard 2.4.3 Kullanım Koşulları
 =======================================
 
-Bu metin, TSN PowerGuard ("Yazılım") 2.4.2 sürümünün koşullarıdır. Kurulumda kabul için gösterilir ve Yazılımla birlikte kurulur. "Geliştirici", LICENSE.txt dosyasında adı geçen telif hakkı sahibidir.
+Bu metin, TSN PowerGuard ("Yazılım") 2.4.3 sürümünün koşullarıdır. Kurulumda kabul için gösterilir ve Yazılımla birlikte kurulur. "Geliştirici", LICENSE.txt dosyasında adı geçen telif hakkı sahibidir.
 
 ÖNEMLİ: Yazılım; elektrik kesintisinin veya beklenmeyen bir kapanmanın yaralanmaya, ölüme ya da ciddi zarara yol açabileceği sistemlerde kullanılmamalıdır. Tıbbi cihazlar, yaşam desteği, endüstriyel denetim ve güvenlik sistemleri bunlara örnektir.
 

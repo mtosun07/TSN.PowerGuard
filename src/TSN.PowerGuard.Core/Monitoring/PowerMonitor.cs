@@ -967,7 +967,7 @@ namespace TSN.PowerGuard.Monitoring
         }
         private static int CountIndependentEnabled(IReadOnlyList<PowerDevice> devices)
         {
-            var byId = devices.ToDictionary(x => x.Id, StringComparer.Ordinal);
+            var byId = devices.GroupBy(x => x.Id, StringComparer.Ordinal).ToDictionary(x => x.Key, x => x.First(), StringComparer.Ordinal);
             var count = 0;
             foreach (var device in devices)
             {
@@ -989,6 +989,7 @@ namespace TSN.PowerGuard.Monitoring
             return count;
         }
         private static DateTime? ToLocal(TimeSpan? moment, TimeSpan elapsed, DateTime time) => moment.HasValue ? time + (moment.Value - elapsed) : (DateTime?)null;
+        private static TimeSpan LimitPause(TimeSpan duration) => duration <= TimeSpan.Zero ? throw new ArgumentOutOfRangeException(nameof(duration)) : duration.TotalMinutes > _maximumPauseMinutes ? TimeSpan.FromMinutes(_maximumPauseMinutes) : duration;
         private static TimeSpan Later(TimeSpan first, TimeSpan second) => first > second ? first : second;
         private static TimeSpan Earliest(TimeSpan delay, TimeSpan? moment, TimeSpan now) => moment.HasValue && moment.Value - now < delay ? moment.Value - now : delay;
         private static PowerGuardSettings Copy(PowerGuardSettings settings) => PowerGuardSettings.FromJson(settings.ToJson());
@@ -1068,10 +1069,20 @@ namespace TSN.PowerGuard.Monitoring
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="duration"/> is not positive.</exception>
         public void Pause(TimeSpan duration, bool endsWhenPowerReturns)
         {
-            if (duration <= TimeSpan.Zero)
-                throw new ArgumentOutOfRangeException(nameof(duration));
-            var limited = duration.TotalMinutes > _maximumPauseMinutes ? TimeSpan.FromMinutes(_maximumPauseMinutes) : duration;
+            var limited = LimitPause(duration);
             Post(now => ApplyPause(limited, endsWhenPowerReturns, now));
+        }
+        /// <summary>Pauses the warning and the shutdown only if a warning is still open when the request is applied; otherwise the request is ignored. It is meant for users who may answer a warning but may not pause the protection.</summary>
+        /// <param name="duration">The length of the pause; it is limited to one week.</param>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="duration"/> is not positive.</exception>
+        public void PauseWarning(TimeSpan duration)
+        {
+            var limited = LimitPause(duration);
+            Post(now =>
+            {
+                if (_warningDeadline.HasValue || _manual != null)
+                    ApplyPause(limited, true, now);
+            });
         }
         /// <summary>Ends a pause. The outage count starts again.</summary>
         public void Resume() => Post(_ => _pauseUntil = null);

@@ -138,5 +138,9 @@
         public const string InternetAllFailedNoNetwork = "PG2110";
         /// <summary>Settings from version 1.0 were backed up and migrated to version 2.0.</summary>
         public const string SettingsMigrated = "PG2201";
+        /// <summary>The settings file exists but could not be read when the service started; it is tried again. Value: seconds between the attempts.</summary>
+        public const string SettingsUnreadable = "PG2202";
+        /// <summary>The settings file that could not be read when the service started was read and is used.</summary>
+        public const string SettingsReadLater = "PG2203";
     }
 }

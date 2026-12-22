@@ -32,11 +32,11 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <Version>2.4.2</Version>
+    <Version>2.4.3</Version>
     <Authors>Mustafa Tosun</Authors>
     <Company>Mustafa Tosun</Company>
     <Product>TSN PowerGuard</Product>
-    <Copyright>Copyright (c) 2026 Mustafa Tosun</Copyright>
+    <Copyright>Copyright (c) 2026 Mustafa Tosun (www.mustafatosun.net)</Copyright>
   </PropertyGroup>
 
 </Project>

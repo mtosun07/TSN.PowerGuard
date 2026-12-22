@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
@@ -33,7 +34,6 @@ namespace TSN.PowerGuard
         private const string _userAgentProduct = "TSN.PowerGuard";
         private const string _acceptHeader = "application/vnd.github+json";
         private const string _downloadFolderName = "TSN.PowerGuard.Update";
-        private const string _silentInstallArguments = "/SP- /SILENT /REOPEN";
 
         private readonly HttpClient _client;
 
@@ -42,12 +42,12 @@ namespace TSN.PowerGuard
 
 
         private static Version NormalizeVersion(Version version) => version == null ? new Version(2, 0, 0) : new Version(Math.Max(0, version.Major), Math.Max(0, version.Minor), Math.Max(0, version.Build));
-        private static void DeleteQuietly(string path)
+        private static void DeleteFolderQuietly(string path)
         {
             try
             {
-                if (File.Exists(path))
-                    File.Delete(path);
+                if (Directory.Exists(path))
+                    Directory.Delete(path, true);
             }
             catch (IOException)
             {
@@ -67,36 +67,78 @@ namespace TSN.PowerGuard
         }
         public void Dispose() => _client.Dispose();
 
-        public static async Task<bool> DownloadVerifyAndLaunchAsync(ReleaseAssetInfo release, CancellationToken cancellationToken)
+        /// <summary>Downloads the setup file of a release into a new folder and verifies it.</summary>
+        /// <returns>The verified setup file, locked against changes until it is disposed; <see langword="null"/> if its SHA-256 digest does not match.</returns>
+        /// <exception cref="TimeoutException">The download did not finish in time.</exception>
+        public static async Task<VerifiedSetup> DownloadAndVerifyAsync(ReleaseAssetInfo release, CancellationToken cancellationToken)
         {
             if (release == null)
                 throw new ArgumentNullException(nameof(release));
-            var folder = Path.Combine(Path.GetTempPath(), _downloadFolderName);
+            var root = Path.Combine(Path.GetTempPath(), _downloadFolderName);
+            DeleteFolderQuietly(root);
+            var folder = Path.Combine(root, Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
             var targetPath = Path.Combine(folder, Path.GetFileName(release.AssetName));
-            DeleteQuietly(targetPath);
-            using (var downloadClient = new HttpClient { Timeout = _downloadTimeout })
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            using (var downloadClient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan })
             {
+                deadline.CancelAfter(_downloadTimeout);
                 var version = ReleaseChecker.FormatVersion(CurrentVersion);
                 downloadClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue(_userAgentProduct, version));
-                using (var response = await downloadClient.GetAsync(release.DownloadUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
+                try
                 {
-                    response.EnsureSuccessStatusCode();
-                    using (var source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                    using (var target = File.Create(targetPath))
-                        await source.CopyToAsync(target, 81920, cancellationToken).ConfigureAwait(false);
+                    using (var response = await downloadClient.GetAsync(release.DownloadUri, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false))
+                    using (deadline.Token.Register(response.Dispose))
+                    {
+                        response.EnsureSuccessStatusCode();
+                        using (var source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                        using (var target = File.Create(targetPath))
+                            await source.CopyToAsync(target, 81920, deadline.Token).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception ex) when (deadline.IsCancellationRequested && (ex is OperationCanceledException || ex is ObjectDisposedException || ex is IOException || ex is HttpRequestException || ex is WebException))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    throw new TimeoutException(null, ex);
                 }
             }
-            if (!ReleaseChecker.VerifyFileSha256(targetPath, release.ExpectedSha256))
-            {
-                DeleteQuietly(targetPath);
-                return false;
-            }
-            using (Process.Start(new ProcessStartInfo { FileName = targetPath, Arguments = _silentInstallArguments, UseShellExecute = true }))
-            {
-            }
-            return true;
+            var content = new FileStream(targetPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (ReleaseChecker.VerifySha256(content, release.ExpectedSha256))
+                return new VerifiedSetup(targetPath, content);
+            content.Dispose();
+            DeleteFolderQuietly(folder);
+            return null;
         }
+    }
+
+    /// <summary>
+    /// A setup file whose SHA-256 digest was verified. The file is kept open for reading, so that no other program can
+    /// change or replace it between the verification and the start of the setup.
+    /// </summary>
+    internal sealed class VerifiedSetup : IDisposable
+    {
+        public VerifiedSetup(string path, FileStream content)
+        {
+            _path = path;
+            _content = content;
+        }
+
+
+
+        private const string _silentInstallArguments = "/SP- /SILENT /REOPEN";
+
+        private readonly string _path;
+        private readonly FileStream _content;
+
+
+
+        public void Launch()
+        {
+            using (Process.Start(new ProcessStartInfo { FileName = _path, Arguments = _silentInstallArguments, UseShellExecute = true }))
+            {
+            }
+        }
+        public void Dispose() => _content.Dispose();
     }
 
     internal sealed class UpdateCheckResult

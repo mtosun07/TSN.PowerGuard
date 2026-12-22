@@ -132,12 +132,22 @@ namespace TSN.PowerGuard.Updates
             if (normalized == null || string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
                 return false;
             using (var stream = File.OpenRead(filePath))
+                return VerifySha256(stream, normalized);
+        }
+        /// <summary>Computes the SHA-256 digest of a stream, from its current position to its end, and checks whether it matches the expected hexadecimal digest. The stream stays open, so that a file can be kept locked after it was verified.</summary>
+        /// <param name="stream">The stream to read.</param>
+        /// <param name="expectedSha256">The expected 64-character hexadecimal SHA-256 digest.</param>
+        /// <returns><see langword="true"/> if the digest of the stream matches <paramref name="expectedSha256"/>; otherwise <see langword="false"/>.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="stream"/> is <see langword="null"/>.</exception>
+        public static bool VerifySha256(Stream stream, string expectedSha256)
+        {
+            if (stream == null)
+                throw new ArgumentNullException(nameof(stream));
+            var normalized = TryExtractSha256Hex(expectedSha256);
+            if (normalized == null)
+                return false;
             using (var sha = SHA256.Create())
-            {
-                var hash = sha.ComputeHash(stream);
-                var actual = BitConverter.ToString(hash).Replace("-", string.Empty).ToUpperInvariant();
-                return string.Equals(actual, normalized, StringComparison.Ordinal);
-            }
+                return string.Equals(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", string.Empty), normalized, StringComparison.OrdinalIgnoreCase);
         }
         /// <summary>Formats a <see cref="Version"/> into three dot-separated components.</summary>
         /// <param name="version">The version.</param>

@@ -38,7 +38,7 @@ AppPublisher={#AppPublisher}
 AppPublisherURL={#AppUrl}
 AppSupportURL={#AppUrl}/issues
 AppUpdatesURL={#AppUrl}/releases
-AppCopyright=Copyright (c) 2026 {#AppPublisher}
+AppCopyright=Copyright (c) 2026 {#AppPublisher} (www.mustafatosun.net)
 VersionInfoVersion={#AppVersion}
 VersionInfoCompany={#AppPublisher}
 VersionInfoProductName={#AppName}
@@ -101,6 +101,8 @@ Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+
+#include "DataFolder.iss"
 
 [Code]
 const
@@ -178,16 +180,6 @@ begin
   Sleep(500);
 end;
 
-procedure SecureDataDirectory;
-var
-  Icacls, Directory: String;
-begin
-  Icacls := ExpandConstant('{sys}\icacls.exe');
-  Directory := '"' + ExpandConstant('{commonappdata}\{#DataFolder}') + '"';
-  RunHidden(Icacls, Directory + ' /setowner *S-1-5-32-544 /T /C /Q');
-  RunHidden(Icacls, Directory + ' /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX /C /Q');
-end;
-
 function RegisterService: Integer;
 var
   Sc, Action, Options: String;
@@ -225,13 +217,12 @@ begin
   if WaitForServiceExit then
   begin
     CloseApplication;
-    Result := '';
+    Result := PrepareDataFolder(ExpandConstant('{commonappdata}\{#DataFolder}'));
   end
   else
-  begin
-    RunHidden(ExpandConstant('{sys}\sc.exe'), 'start {#ServiceName}');
     Result := CustomMessage('ServiceStillRunning');
-  end;
+  if (Result <> '') and ServiceExists then
+    RunHidden(ExpandConstant('{sys}\sc.exe'), 'start {#ServiceName}');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -241,7 +232,6 @@ var
 begin
   if CurStep <> ssPostInstall then
     Exit;
-  SecureDataDirectory;
   ResultCode := RegisterService;
   if ResultCode <> 0 then
     SuppressibleMsgBox(FmtMessage(CustomMessage('ServiceFailed'), [IntToStr(ResultCode)]), mbError, MB_OK, IDOK);

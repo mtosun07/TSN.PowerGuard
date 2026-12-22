@@ -93,7 +93,7 @@ A backup device or internet link is only useful during a power cut if it keeps w
 - Guided 3-step first-run setup wizard with live **Try now** checks.
 - Manager window with six tabs (**Home**, **My Devices**, **My Networks**, **History**, **Settings** with collapsible **Advanced**, and **About** with versions, license, terms, privacy and a GitHub Releases update checker with SHA-256 verification).
 - A notice in the notification area when a new version is published, checked at every start of the application (default), once a week, or never (`UpdateCheck`). It is shown to administrators only; nothing is downloaded until the update is installed from the **About** tab.
-- Event log with a fixed ID for every event type (`PG1001`–`PG2201`), test mode, lossless 1.0 settings migration (`config.v1.bak.json`), and instant configuration reloads.
+- Event log with a fixed ID for every event type (`PG1001`–`PG2203`), test mode, lossless 1.0 settings migration (`config.v1.bak.json`), and instant configuration reloads.
 - Multilingual user interface (English and Turkish included). The language follows the system language when a language file exists for it, otherwise English.
 - Written in C# for .NET Framework 4.8 (WPF) with Windows Native Wifi, IP Helper, SetupAPI, and Radio Management APIs: no third-party runtime libraries. Network traffic is limited to the local network (pings, Wi-Fi scans, address sweeps and device name lookups), configured external IP address probes while the internet watcher is enabled, and HTTPS requests to GitHub Releases for the update check (automatic as set in `UpdateCheck`, or when **Check for updates** is clicked); see [Privacy](#privacy).
 
@@ -301,6 +301,8 @@ The description is written in the language selected at that moment, so the file 
 | PG2109 | Unexpected error in the internet watcher; the check is repeated shortly |
 | PG2110 | No configured network has internet access and no network is connected; backing off |
 | PG2201 | Settings from version 1.0 backed up and migrated to version 2.0 |
+| PG2202 | The settings file could not be read when the service started; the computer is not protected, and the file is tried again every 5 seconds |
+| PG2203 | The settings file was read after all; protection continues with the saved settings |
 
 ## Files
 
@@ -317,7 +319,7 @@ The description is written in the language selected at that moment, so the file 
 | `%ProgramData%\TSN.PowerGuard\state.json` | Active pauses (and whether a pause ends when power returns), temporary woken adapter state, and wired metric override state |
 | `%LOCALAPPDATA%\TSN.PowerGuard\update.json` | Per user: the time of the last automatic update check and the last announced version |
 
-The data folder can be read by every user and written only by the system and by administrators. The application talks to the service over a local named pipe that cannot be reached from the network; who may do what is described under [Security model](#security-model).
+The data folder can be read by every user and written only by the system and by administrators. The setup creates it with these permissions and restores them at every update; a folder at that place that does not belong to an administrator, or that is a link to another place, is renamed and not used. The application talks to the service over a local named pipe that cannot be reached from the network; who may do what is described under [Security model](#security-model).
 
 All times are local system time. The manager shows dates and times in the system's regional format.
 
@@ -397,7 +399,7 @@ In PowerShell:
 ```powershell
 git clone https://github.com/mtosun07/TSN.PowerGuard.git
 cd TSN.PowerGuard
-git checkout v2.4.2
+git checkout v2.4.3
 dotnet build TSN.PowerGuard.sln -c Release
 dotnet test TSN.PowerGuard.sln -c Release --no-build
 & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\TSN.PowerGuard.iss
@@ -457,6 +459,6 @@ The program makes these connections:
 
 ## License
 
-[MIT](LICENSE). Copyright (c) 2026 Mustafa Tosun.
+[MIT](LICENSE). Copyright (c) 2026 Mustafa Tosun ([www.mustafatosun.net](https://www.mustafatosun.net)).
 
 Each version has its own terms, which the setup shows for acceptance and installs as `TERMS.txt` ([current version](installer/VersionTerms.txt), [Türkçe](installer/VersionTerms.tr.txt)); they list the known risks and the connections of that version and are not changed later. Before an update is installed from the **About** tab, the terms of the new version are linked and must be accepted. The [general terms of use](TERMS.md) ([Türkçe](TERMS.tr.md)) describe the principles shared by every version; they apply to every version in their current form, and checking the current text is the responsibility of the user. None of these texts limits a right that the license grants. If they conflict, the [LICENSE](LICENSE) file prevails, then the terms of the version, then the general terms.
