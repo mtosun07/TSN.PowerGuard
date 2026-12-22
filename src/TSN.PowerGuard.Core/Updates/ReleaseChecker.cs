@@ -14,11 +14,9 @@ namespace TSN.PowerGuard.Updates
     {
         private const string _tagNameKey = "tag_name";
         private const string _htmlUrlKey = "html_url";
-        private const string _bodyKey = "body";
         private const string _assetsKey = "assets";
         private const string _nameKey = "name";
         private const string _downloadUrlKey = "browser_download_url";
-        private const string _digestKey = "digest";
         private const string _sha256Prefix = "sha256:";
         private const string _setupSuffix = "-Setup.exe";
         private const int _sha256HexLength = 64;
@@ -57,23 +55,11 @@ namespace TSN.PowerGuard.Updates
                     return null;
             return trimmed.ToUpperInvariant();
         }
-        private static string FindSha256InBody(string body)
+        private static Uri FindSignatureUri(JsonValue assets, string assetName)
         {
-            if (string.IsNullOrWhiteSpace(body))
-                return null;
-            var runStart = -1;
-            for (var i = 0; i <= body.Length; i++)
-            {
-                var isHex = i < body.Length && IsHexDigit(body[i]);
-                if (isHex && runStart < 0)
-                    runStart = i;
-                else if (!isHex && runStart >= 0)
-                {
-                    if (i - runStart == _sha256HexLength)
-                        return body.Substring(runStart, _sha256HexLength).ToUpperInvariant();
-                    runStart = -1;
-                }
-            }
+            foreach (var asset in assets.Items)
+                if (asset.IsObject && string.Equals(asset[_nameKey]?.ToText(), assetName + ReleaseSignature.FileSuffix, StringComparison.Ordinal) && TryCreateHttpsUri(asset[_downloadUrlKey]?.ToText(), out var uri))
+                    return uri;
             return null;
         }
         private static bool TryCreateHttpsUri(string text, out Uri uri) => Uri.TryCreate(text, UriKind.Absolute, out uri) && string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
@@ -81,9 +67,9 @@ namespace TSN.PowerGuard.Updates
         /// <summary>Parses a GitHub <c>/releases/latest</c> JSON payload and determines whether a verifiable update is available.</summary>
         /// <param name="jsonText">The JSON text returned by GitHub Releases API.</param>
         /// <param name="currentVersion">The currently running application version.</param>
-        /// <param name="update">When an update is available and verified with a SHA-256 digest, the release metadata; otherwise <see langword="null"/>.</param>
+        /// <param name="update">When an update with a signature file is available, the release metadata; otherwise <see langword="null"/>.</param>
         /// <param name="isUpToDate">When parsing succeeds, <see langword="true"/> if the current version is up to date or newer than the latest release; otherwise <see langword="false"/>.</param>
-        /// <returns><see langword="true"/> if the payload was understood (and any newer release included a valid HTTPS installer and SHA-256 digest); otherwise <see langword="false"/>.</returns>
+        /// <returns><see langword="true"/> if the payload was understood (and any newer release included an installer and its signature file, both with an HTTPS address); otherwise <see langword="false"/>.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="currentVersion"/> is <see langword="null"/>.</exception>
         public static bool TryParseLatestRelease(string jsonText, Version currentVersion, out ReleaseAssetInfo update, out bool isUpToDate)
         {
@@ -104,7 +90,6 @@ namespace TSN.PowerGuard.Updates
             var assets = json[_assetsKey];
             if (assets == null || !assets.IsArray)
                 return false;
-            var bodyDigest = FindSha256InBody(json[_bodyKey]?.ToText());
             TryCreateHttpsUri(json[_htmlUrlKey]?.ToText(), out var releaseUri);
             foreach (var asset in assets.Items)
             {
@@ -114,10 +99,10 @@ namespace TSN.PowerGuard.Updates
                 var downloadText = asset[_downloadUrlKey]?.ToText();
                 if (string.IsNullOrWhiteSpace(assetName) || !assetName.EndsWith(_setupSuffix, StringComparison.OrdinalIgnoreCase) || !TryCreateHttpsUri(downloadText, out var downloadUri))
                     continue;
-                var digest = TryExtractSha256Hex(asset[_digestKey]?.ToText()) ?? bodyDigest;
-                if (digest == null)
+                var signatureUri = FindSignatureUri(assets, assetName);
+                if (signatureUri == null)
                     return false;
-                update = new ReleaseAssetInfo(remoteVersion, tagName.Trim(), assetName.Trim(), downloadUri, releaseUri, digest);
+                update = new ReleaseAssetInfo(remoteVersion, tagName.Trim(), assetName, downloadUri, releaseUri, signatureUri);
                 return true;
             }
             return false;

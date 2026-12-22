@@ -14,6 +14,7 @@
 #define ServiceExe "TSN.PowerGuard.Service.exe"
 #define ServiceName "TSN.PowerGuard"
 #define DataFolder "TSN.PowerGuard"
+#define AppGuid "{FFF1F977-DEF0-461C-8B98-13A99B4D82D4}"
 #define AppUrl "https://github.com/mtosun07/TSN.PowerGuard"
 
 #ifndef Configuration
@@ -31,7 +32,7 @@
 #define AppVersion Str(Major) + "." + Str(Minor) + "." + Str(Revision)
 
 [Setup]
-AppId={{FFF1F977-DEF0-461C-8B98-13A99B4D82D4}
+AppId={{#AppGuid}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
@@ -44,6 +45,8 @@ VersionInfoCompany={#AppPublisher}
 VersionInfoProductName={#AppName}
 VersionInfoDescription={#AppName} Setup
 DefaultDirName={autopf}\{#AppName}
+DisableDirPage=yes
+UsePreviousAppDir=no
 DisableProgramGroupPage=yes
 UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\{#AppExe}
@@ -72,6 +75,10 @@ en.ServiceFailed=The {#AppName} service could not be registered or started (code
 tr.ServiceFailed={#AppName} hizmeti kaydedilemedi veya başlatılamadı (kod %1). Hizmet çalışana kadar bilgisayar korunmaz.
 en.ServiceStillRunning=The {#AppName} service could not be stopped, so its files cannot be replaced.%n%nRestart the computer and run this setup again. The installed version has not been changed.
 tr.ServiceStillRunning={#AppName} hizmeti durdurulamadı; bu yüzden dosyaları değiştirilemiyor.%n%nBilgisayar yeniden başlatılıp bu kurulum tekrar çalıştırılmalıdır. Kurulu sürümde değişiklik yapılmadı.
+en.ProgramFolderFixed={#AppName} can be installed only in %1, because its service runs with full rights and its files must be protected from other users. Run the setup without /DIR.
+tr.ProgramFolderFixed={#AppName} yalnızca %1 klasörüne kurulabilir; hizmeti tam yetkiyle çalıştığı için dosyaları diğer kullanıcılardan korunmalıdır. Kurulum /DIR olmadan çalıştırılmalıdır.
+en.ProgramFolderMoved={#AppName} is now installed in %1. The earlier program folder is no longer used and can be deleted:%n%n%2%n%nLanguage files that you added there must be copied to the lang folder of the new place first.
+tr.ProgramFolderMoved={#AppName} artık %1 klasöründe kurulu. Önceki program klasörü kullanılmıyor ve silinebilir:%n%n%2%n%nOraya eklenmiş dil dosyaları varsa önce yeni yerdeki lang klasörüne kopyalanmalıdır.
 en.RemoveData=Remove the settings and the event log as well?%n%nChoose No to keep them for a later installation.
 tr.RemoveData=Ayarlar ve olay günlüğü de silinsin mi?%n%nSonraki bir kurulumda kullanılmak üzere saklanmaları için Hayır seçilir.
 
@@ -111,6 +118,10 @@ const
   ServiceAlreadyRunning = 1056;
   ServiceStopChecks = 60;
   ServiceStopDelay = 500;
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#AppGuid}_is1';
+
+var
+  PreviousFolder: String;
 
 function HasCmdParam(const Name: String): Boolean;
 var
@@ -166,7 +177,7 @@ var
   I: Integer;
 begin
   I := 0;
-  while IsInUse(ExpandConstant('{app}\{#ServiceExe}')) and (I < ServiceStopChecks) do
+  while (IsInUse(ExpandConstant('{app}\{#ServiceExe}')) or ((PreviousFolder <> '') and IsInUse(PreviousFolder + '\{#ServiceExe}'))) and (I < ServiceStopChecks) do
   begin
     Sleep(ServiceStopDelay);
     I := I + 1;
@@ -212,7 +223,17 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ProgramFolder: String;
 begin
+  ProgramFolder := ExpandConstant('{autopf}\{#AppName}');
+  if CompareText(RemoveBackslashUnlessRoot(ExpandConstant('{app}')), ProgramFolder) <> 0 then
+  begin
+    Result := FmtMessage(CustomMessage('ProgramFolderFixed'), [ProgramFolder]);
+    Exit;
+  end;
+  if not RegQueryStringValue(HKLM, UninstallKey, 'Inno Setup: App Path', PreviousFolder) or (CompareText(RemoveBackslashUnlessRoot(PreviousFolder), ProgramFolder) = 0) then
+    PreviousFolder := '';
   StopService;
   if WaitForServiceExit then
   begin
@@ -235,6 +256,8 @@ begin
   ResultCode := RegisterService;
   if ResultCode <> 0 then
     SuppressibleMsgBox(FmtMessage(CustomMessage('ServiceFailed'), [IntToStr(ResultCode)]), mbError, MB_OK, IDOK);
+  if PreviousFolder <> '' then
+    SuppressibleMsgBox(FmtMessage(CustomMessage('ProgramFolderMoved'), [ExpandConstant('{app}'), PreviousFolder]), mbInformation, MB_OK, IDOK);
   if HasCmdParam('/REOPEN') then
     LaunchParams := ''
   else

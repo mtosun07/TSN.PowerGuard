@@ -15,15 +15,16 @@ namespace TSN.PowerGuard.Tests.Updates
 
 
         [TestMethod]
-        public void TryParseLatestRelease_NewerReleaseWithDigest_ExtractsAssetAndHash()
+        public void TryParseLatestRelease_NewerReleaseWithSignature_ExtractsAssetAndSignature()
         {
-            var json = "{\"tag_name\":\"v2.0.0\",\"html_url\":\"https://github.com/mtosun07/TSN.PowerGuard/releases/tag/v2.0.0\",\"assets\":[{\"name\":\"TSN.PowerGuard-2.0.0-Setup.exe\",\"digest\":\"sha256:" + _sampleHash + "\",\"browser_download_url\":\"https://github.com/mtosun07/TSN.PowerGuard/releases/download/v2.0.0/TSN.PowerGuard-2.0.0-Setup.exe\"}]}";
+            var json = "{\"tag_name\":\"v2.0.0\",\"html_url\":\"https://github.com/mtosun07/TSN.PowerGuard/releases/tag/v2.0.0\",\"assets\":[{\"name\":\"TSN.PowerGuard-2.0.0-Setup.exe.sig\",\"browser_download_url\":\"https://github.com/mtosun07/TSN.PowerGuard/releases/download/v2.0.0/TSN.PowerGuard-2.0.0-Setup.exe.sig\"},{\"name\":\"TSN.PowerGuard-2.0.0-Setup.exe\",\"browser_download_url\":\"https://github.com/mtosun07/TSN.PowerGuard/releases/download/v2.0.0/TSN.PowerGuard-2.0.0-Setup.exe\"}]}";
             Assert.IsTrue(ReleaseChecker.TryParseLatestRelease(json, new Version(1, 0, 0), out var info, out var isUpToDate));
             Assert.IsFalse(isUpToDate);
             Assert.IsNotNull(info);
             Assert.AreEqual(new Version(2, 0, 0), info.Version);
             Assert.AreEqual("TSN.PowerGuard-2.0.0-Setup.exe", info.AssetName);
-            Assert.AreEqual(_sampleHash.ToUpperInvariant(), info.ExpectedSha256);
+            Assert.AreEqual("https://github.com/mtosun07/TSN.PowerGuard/releases/download/v2.0.0/TSN.PowerGuard-2.0.0-Setup.exe", info.DownloadUri.AbsoluteUri);
+            Assert.AreEqual("https://github.com/mtosun07/TSN.PowerGuard/releases/download/v2.0.0/TSN.PowerGuard-2.0.0-Setup.exe.sig", info.SignatureUri.AbsoluteUri);
         }
         [TestMethod]
         public void TryParseLatestRelease_SameOrOlderVersion_MarksUpToDate()
@@ -34,13 +35,13 @@ namespace TSN.PowerGuard.Tests.Updates
             Assert.IsNull(info);
         }
         [TestMethod]
-        public void TryParseLatestRelease_MissingSha256OrHttpUri_IsRejected()
+        public void TryParseLatestRelease_MissingSignatureOrHttpUri_IsRejected()
         {
-            var noHash = "{\"tag_name\":\"v2.0.0\",\"assets\":[{\"name\":\"TSN.PowerGuard-2.0.0-Setup.exe\",\"browser_download_url\":\"https://example.com/setup-Setup.exe\"}]}";
-            Assert.IsFalse(ReleaseChecker.TryParseLatestRelease(noHash, new Version(1, 0, 0), out var noHashInfo, out var noHashUp));
-            Assert.IsNull(noHashInfo);
-            Assert.IsFalse(noHashUp);
-            var httpUri = "{\"tag_name\":\"v2.0.0\",\"assets\":[{\"name\":\"TSN.PowerGuard-2.0.0-Setup.exe\",\"digest\":\"sha256:" + _sampleHash + "\",\"browser_download_url\":\"http://example.com/setup-Setup.exe\"}]}";
+            var unsigned = "{\"tag_name\":\"v2.0.0\",\"assets\":[{\"name\":\"TSN.PowerGuard-2.0.0-Setup.exe\",\"digest\":\"sha256:" + _sampleHash + "\",\"browser_download_url\":\"https://example.com/setup-Setup.exe\"}]}";
+            Assert.IsFalse(ReleaseChecker.TryParseLatestRelease(unsigned, new Version(1, 0, 0), out var unsignedInfo, out var unsignedUp));
+            Assert.IsNull(unsignedInfo);
+            Assert.IsFalse(unsignedUp);
+            var httpUri = "{\"tag_name\":\"v2.0.0\",\"assets\":[{\"name\":\"TSN.PowerGuard-2.0.0-Setup.exe\",\"browser_download_url\":\"http://example.com/setup-Setup.exe\"},{\"name\":\"TSN.PowerGuard-2.0.0-Setup.exe.sig\",\"browser_download_url\":\"https://example.com/setup-Setup.exe.sig\"}]}";
             Assert.IsFalse(ReleaseChecker.TryParseLatestRelease(httpUri, new Version(1, 0, 0), out _, out _));
         }
         [TestMethod]

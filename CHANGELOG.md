@@ -7,7 +7,9 @@ All notable changes to this project are documented in this file. The format foll
 ### Security
 
 - **Data folder:** the setup now creates `%ProgramData%\TSN.PowerGuard` with its final permissions before anything is written to it, and removes every other permission from an existing one. A folder that does not belong to an administrator, or that is a link to another place, is renamed and not used. Installing this version also restores the permissions of existing installations, so updating is recommended.
+- **Program folder:** the program is installed only in `%ProgramFiles%\TSN PowerGuard`, where standard users cannot change its files. An installation in another folder is moved there by the update; the setup then names the earlier folder, which is not deleted.
 - **Pauses:** a user who is not an administrator can pause only while a warning is open, and such a pause always ends when the power returns.
+- **Updates:** the application installs an update only if it was signed by the developer. Every release now contains a signature file next to the setup file, and the key is not kept on GitHub. Before, the setup file was compared only with the hash shown on the release page.
 - **Updates:** the downloaded setup file is kept locked from its verification until it has started.
 
 ### Fixed

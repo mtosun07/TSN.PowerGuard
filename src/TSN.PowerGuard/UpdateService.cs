@@ -11,7 +11,7 @@ using TSN.PowerGuard.Updates;
 namespace TSN.PowerGuard
 {
     /// <summary>
-    /// GitHub Releases checker and SHA-256-verified installer launcher running in the user's
+    /// GitHub Releases checker and launcher of verified installers, running in the user's
     /// desktop session. It is used by the About tab and by <see cref="UpdateNotifier"/>; it never downloads anything
     /// unless the user asks for the installation.
     /// </summary>
@@ -34,6 +34,7 @@ namespace TSN.PowerGuard
         private const string _userAgentProduct = "TSN.PowerGuard";
         private const string _acceptHeader = "application/vnd.github+json";
         private const string _downloadFolderName = "TSN.PowerGuard.Update";
+        private const int _maximumSignatureBytes = 16 * 1024;
 
         private readonly HttpClient _client;
 
@@ -67,8 +68,8 @@ namespace TSN.PowerGuard
         }
         public void Dispose() => _client.Dispose();
 
-        /// <summary>Downloads the setup file of a release into a new folder and verifies it.</summary>
-        /// <returns>The verified setup file, locked against changes until it is disposed; <see langword="null"/> if its SHA-256 digest does not match.</returns>
+        /// <summary>Verifies the signature file of a release, downloads the setup file into a new folder and compares it with the signed SHA-256 digest.</summary>
+        /// <returns>The verified setup file, locked against changes until it is disposed; <see langword="null"/> if the signature is not valid or the digest does not match.</returns>
         /// <exception cref="TimeoutException">The download did not finish in time.</exception>
         public static async Task<VerifiedSetup> DownloadAndVerifyAsync(ReleaseAssetInfo release, CancellationToken cancellationToken)
         {
@@ -79,14 +80,21 @@ namespace TSN.PowerGuard
             var folder = Path.Combine(root, Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
             var targetPath = Path.Combine(folder, Path.GetFileName(release.AssetName));
+            string sha256;
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
-            using (var downloadClient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan })
+            using (var downloadClient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = _maximumSignatureBytes })
             {
                 deadline.CancelAfter(_downloadTimeout);
                 var version = ReleaseChecker.FormatVersion(CurrentVersion);
                 downloadClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue(_userAgentProduct, version));
                 try
                 {
+                    using (var response = await downloadClient.GetAsync(release.SignatureUri, deadline.Token).ConfigureAwait(false))
+                    {
+                        response.EnsureSuccessStatusCode();
+                        if (!ReleaseSignature.TryVerify(await response.Content.ReadAsStringAsync().ConfigureAwait(false), release.Version, release.AssetName, out sha256))
+                            return null;
+                    }
                     using (var response = await downloadClient.GetAsync(release.DownloadUri, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false))
                     using (deadline.Token.Register(response.Dispose))
                     {
@@ -103,7 +111,7 @@ namespace TSN.PowerGuard
                 }
             }
             var content = new FileStream(targetPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            if (ReleaseChecker.VerifySha256(content, release.ExpectedSha256))
+            if (ReleaseChecker.VerifySha256(content, sha256))
                 return new VerifiedSetup(targetPath, content);
             content.Dispose();
             DeleteFolderQuietly(folder);
@@ -112,7 +120,7 @@ namespace TSN.PowerGuard
     }
 
     /// <summary>
-    /// A setup file whose SHA-256 digest was verified. The file is kept open for reading, so that no other program can
+    /// A setup file that was verified with the signature of the developer. The file is kept open for reading, so that no other program can
     /// change or replace it between the verification and the start of the setup.
     /// </summary>
     internal sealed class VerifiedSetup : IDisposable

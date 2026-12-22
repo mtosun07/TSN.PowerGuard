@@ -91,7 +91,7 @@ A backup device or internet link is only useful during a power cut if it keeps w
 - An application in the notification area of every signed-in user shows the state with distinct icon shapes and hosts the manager window and the warnings. When the computer is on a backup internet network, both the window and tray icon show **On backup network**.
 - Settings and pauses can be changed only by administrators; every signed-in user sees the state and can answer a warning.
 - Guided 3-step first-run setup wizard with live **Try now** checks.
-- Manager window with six tabs (**Home**, **My Devices**, **My Networks**, **History**, **Settings** with collapsible **Advanced**, and **About** with versions, license, terms, privacy and a GitHub Releases update checker with SHA-256 verification).
+- Manager window with six tabs (**Home**, **My Devices**, **My Networks**, **History**, **Settings** with collapsible **Advanced**, and **About** with versions, license, terms, privacy and a GitHub Releases update checker with signature verification).
 - A notice in the notification area when a new version is published, checked at every start of the application (default), once a week, or never (`UpdateCheck`). It is shown to administrators only; nothing is downloaded until the update is installed from the **About** tab.
 - Event log with a fixed ID for every event type (`PG1001`–`PG2203`), test mode, lossless 1.0 settings migration (`config.v1.bak.json`), and instant configuration reloads.
 - Multilingual user interface (English and Turkish included). The language follows the system language when a language file exists for it, otherwise English.
@@ -123,7 +123,7 @@ From version 2.2.0, the setup file is built on GitHub Actions from the tagged so
 
 The setup:
 
-- copies the program to `%ProgramFiles%\TSN PowerGuard`,
+- copies the program to `%ProgramFiles%\TSN PowerGuard`; another folder cannot be chosen, because the service runs with full rights and its files must be protected from other users,
 - creates `%ProgramData%\TSN.PowerGuard` for settings and logs,
 - registers and starts the **TSN PowerGuard** service (automatic start, LocalSystem account, restarted after a failure),
 - starts the application in the notification area at every sign-in,
@@ -376,6 +376,10 @@ Warnings can be answered by everyone on purpose: the person at the computer must
 
 A pause lasts at most **1 week** (10080 minutes), also when it is chosen in a warning. It ends when its time is up or when the computer restarts, whichever comes first; it is kept across a restart of the service only. A pause chosen in a warning (a false alarm) also ends as soon as a watched device confirms mains power again; a pause chosen on **Home** or in the notification area does not. While the power watcher is paused, a real outage is **not** acted upon: no warning is shown and the computer is not shut down. Choose short pauses.
 
+### Updates
+
+From version 2.4.3, the application installs an update only if the developer signed it. Next to the setup file, every release contains a signature file (`TSN.PowerGuard-<version>-Setup.exe.sig`) with the version, the file name, the SHA-256 hash of the setup file and an RSA-3072 signature. The public key is part of the program; the private key is not kept on GitHub. A release without a valid signature is not installed by the application, even if someone else was able to publish it. The signature is checked only by the update function of the application: it is not a Windows code signature, so Windows still shows the setup file as coming from an unknown publisher.
+
 ## Building from source
 
 The setup file is not code-signed. Building the program yourself from the source code is safer than running a downloaded setup file: the program is made from code that can be read before it is compiled, and no trust is needed in the computer or the account that built the downloaded file. A setup file built on the same computer also carries no "downloaded from the internet" mark, so SmartScreen does not show its notice.
@@ -455,7 +459,7 @@ The program makes these connections:
 
 - **Local network:** the selected devices are pinged and the Wi-Fi broadcasts in range are scanned. When a watched device whose hardware address has been learned no longer answers at its address, the program looks for it on the local network: it pings every address of the computer's subnet once, **at most 254 addresses** (on a network larger than /24, only the /24 block of the computer's own address), 64 at a time with a 500 ms timeout; no new ping is started after **10 seconds**. Windows learns the hardware addresses of the devices that way, and the device is found again by its hardware address. While the device stays missing, the sweep is repeated after 5 and 15 minutes and then at most once an hour. The same sweep runs when devices are searched in the setup wizard or in **Add device**. To find a device's name, queries are sent to the devices themselves (mDNS, UPnP) and a name query is sent to the modem; Windows is asked as well, but only when every DNS server it uses is on the local network. Whether the modem passes a query on to its own DNS server is outside the program's control.
 - **Internet check:** when on, pings to `1.1.1.1` (Cloudflare), `8.8.8.8` (Google) and `9.9.9.9` (Quad9), changeable in Settings. These servers see the public IP address of the connection; no other user information is sent.
-- **Updates:** the application of an administrator asks GitHub for the latest release on its own, at every start of the application (default) or once a week, as set in **Check for a new version** (`UpdateCheck`); with the setting off, GitHub is contacted only when **Check for updates** is clicked. The time of the last automatic check and the last announced version are kept per user in `%LOCALAPPDATA%\TSN.PowerGuard\update.json`. The setup file is downloaded from GitHub's servers only when the download button is clicked. GitHub sees the public IP address of the connection, the program name and the version; GitHub's own privacy terms apply. The links in the **About** tab open in the web browser.
+- **Updates:** the application of an administrator asks GitHub for the latest release on its own, at every start of the application (default) or once a week, as set in **Check for a new version** (`UpdateCheck`); with the setting off, GitHub is contacted only when **Check for updates** is clicked. The time of the last automatic check and the last announced version are kept per user in `%LOCALAPPDATA%\TSN.PowerGuard\update.json`. The setup file and its signature file are downloaded from GitHub's servers only when the download button is clicked. GitHub sees the public IP address of the connection, the program name and the version; GitHub's own privacy terms apply. The links in the **About** tab open in the web browser.
 
 ## License
 
