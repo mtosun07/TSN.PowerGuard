@@ -12,31 +12,37 @@ namespace TSN.PowerGuard.Ipc
     /// </summary>
     /// <remarks>
     /// Sending never blocks: the messages are queued and written in order. A connection whose other end does not
-    /// read, sends something that is not a message, or goes away, is closed. The events are raised on thread pool
-    /// threads.
+    /// read, sends something that is not a message, sends nothing at first, or goes away, is closed. The events are
+    /// raised on thread pool threads.
     /// </remarks>
     public sealed class IpcChannel : IDisposable
     {
-        internal IpcChannel(PipeStream stream, int sessionId, Func<bool> identifyClient)
+        internal IpcChannel(PipeStream stream, int sessionId, Func<bool> identifyClient, TimeSpan firstMessage)
         {
             _stream = stream;
             _sessionId = sessionId;
             _identifyClient = identifyClient;
             _gate = new object();
             _writes = Task.CompletedTask;
+            _firstMessage = firstMessage;
+            _deadline = new Timer(x => Close());
         }
 
 
 
         private const int _maximumPending = 256;
+        private const int _maximumPendingBytes = 1048576;
 
         private readonly PipeStream _stream;
         private readonly int _sessionId;
         private readonly Func<bool> _identifyClient;
         private volatile bool _isAdministrator;
         private readonly object _gate;
+        private readonly TimeSpan _firstMessage;
+        private readonly Timer _deadline;
         private Task _writes;
         private int _pending;
+        private int _pendingBytes;
         private int _closed;
 
         /// <summary>Occurs when a message was received.</summary>
@@ -57,6 +63,7 @@ namespace TSN.PowerGuard.Ipc
         {
             if (Interlocked.Exchange(ref _closed, 1) != 0)
                 return;
+            _deadline.Dispose();
             _stream.Dispose();
             Closed?.Invoke(this, EventArgs.Empty);
         }
@@ -66,6 +73,7 @@ namespace TSN.PowerGuard.Ipc
             {
                 for (var message = await IpcFraming.ReadAsync(_stream).ConfigureAwait(false); message != null; message = await IpcFraming.ReadAsync(_stream).ConfigureAwait(false))
                 {
+                    _deadline.Dispose();
                     if (_identifyClient != null)
                         _isAdministrator = _identifyClient();
                     MessageReceived?.Invoke(this, new IpcMessageEventArgs(this, message));
@@ -86,6 +94,7 @@ namespace TSN.PowerGuard.Ipc
             {
                 await _stream.WriteAsync(frame, 0, frame.Length).ConfigureAwait(false);
                 Interlocked.Decrement(ref _pending);
+                Interlocked.Add(ref _pendingBytes, -frame.Length);
             }
             catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException || ex is InvalidOperationException || ex is OperationCanceledException)
             {
@@ -93,18 +102,28 @@ namespace TSN.PowerGuard.Ipc
             }
         }
 
-        internal void Start() => Task.Run(ReadAsync);
+        internal void Start()
+        {
+            try
+            {
+                _deadline.Change(_firstMessage, Timeout.InfiniteTimeSpan);
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            Task.Run(ReadAsync);
+        }
 
         /// <summary>Queues a message for sending.</summary>
         /// <param name="message">The message.</param>
-        /// <returns><see langword="true"/> if the message was queued; <see langword="false"/> if the connection is closed or the message is too long. A connection that has too many messages waiting is closed.</returns>
+        /// <returns><see langword="true"/> if the message was queued; <see langword="false"/> if the connection is closed or the message is too long. A connection that has too many messages or too much data waiting is closed.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="message"/> is <see langword="null"/>.</exception>
         public bool Send(IpcMessage message)
         {
             var frame = IpcFraming.Encode(message ?? throw new ArgumentNullException(nameof(message)));
             if (frame == null || !IsOpen)
                 return false;
-            if (Interlocked.Increment(ref _pending) > _maximumPending)
+            if (Interlocked.Increment(ref _pending) > _maximumPending || Interlocked.Add(ref _pendingBytes, frame.Length) > _maximumPendingBytes)
             {
                 Close();
                 return false;

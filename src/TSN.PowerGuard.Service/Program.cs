@@ -14,7 +14,7 @@ namespace TSN.PowerGuard.Service
         {
             using (var host = new ServiceHost())
             {
-                host.Start();
+                host.Start(false);
                 Console.WriteLine("TSN PowerGuard service is running in console mode (pipe: " + AppPaths.PipeName + "). Press Enter to stop.");
                 Console.ReadLine();
             }

@@ -1,39 +1,26 @@
 name: Release
 
+# The setup file is built in a job that runs no tests and restores no packages, and it is attested in a third job that
+# runs no code of this repository. Started by hand, the workflow builds and tests everything but attests nothing.
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  setup:
-    name: Build the setup file
+  test:
+    name: Test
     runs-on: windows-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-      artifact-metadata: write
-    env:
-      INNO_SETUP_URL: https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
-      INNO_SETUP_SHA256: a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c
+    timeout-minutes: 20
     steps:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Check that the tag matches the version
-        shell: pwsh
-        run: |
-          $version = (Select-Xml -Path Directory.Build.props -XPath '//Version').Node.InnerText
-          if ("v$version" -ne $env:GITHUB_REF_NAME) {
-              throw "The tag $env:GITHUB_REF_NAME does not match the version $version in Directory.Build.props."
-          }
 
       - name: Set up the .NET SDK
         id: dotnet
@@ -54,6 +41,53 @@ jobs:
       - name: Test
         shell: pwsh
         run: dotnet test TSN.PowerGuard.sln -c Release --no-build -nologo
+
+  setup:
+    name: Build the setup file
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 20
+    outputs:
+      sha256: ${{ steps.hash.outputs.sha256 }}
+    env:
+      INNO_SETUP_URL: https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+      INNO_SETUP_SHA256: a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $version = (Select-Xml -Path Directory.Build.props -XPath '//Version').Node.InnerText
+          if ("v$version" -ne $env:GITHUB_REF_NAME) {
+              throw "The tag $env:GITHUB_REF_NAME does not match the version $version in Directory.Build.props."
+          }
+
+      - name: Set up the .NET SDK
+        id: dotnet
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Use the .NET SDK that was set up
+        shell: pwsh
+        env:
+          SDK_VERSION: ${{ steps.dotnet.outputs.dotnet-version }}
+        run: dotnet new globaljson --sdk-version $env:SDK_VERSION --roll-forward latestFeature --force
+
+      - name: Build the application and the service
+        shell: pwsh
+        run: |
+          foreach ($project in 'TSN.PowerGuard', 'TSN.PowerGuard.Service') {
+              dotnet build "src\$project\$project.csproj" -c Release -nologo
+              if ($LASTEXITCODE -ne 0) {
+                  throw "The build of $project ended with code $LASTEXITCODE."
+              }
+          }
 
       - name: Install Inno Setup 6.7.4
         shell: pwsh
@@ -84,17 +118,14 @@ jobs:
           }
 
       - name: Write the SHA-256 hash
+        id: hash
         shell: pwsh
         run: |
           $file = Get-Item -Path installer\Output\TSN.PowerGuard-*-Setup.exe
           $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($file.Name)" | Out-File -FilePath installer\Output\SHA256SUMS.txt -Encoding ascii
+          "sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "### $($file.Name)`n`nSHA-256: ``$hash``" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-
-      - name: Attest the build provenance
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: installer/Output/TSN.PowerGuard-*-Setup.exe
 
       - name: Keep the setup file
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -105,3 +136,34 @@ jobs:
             installer/Output/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 90
+
+  attest:
+    name: Attest the setup file
+    if: github.ref_type == 'tag'
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - name: Get the setup file
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: setup-${{ github.ref_name }}
+          path: setup
+
+      - name: Check that it is the file that was built
+        env:
+          EXPECTED: ${{ needs.setup.outputs.sha256 }}
+        run: |
+          set -- setup/TSN.PowerGuard-*-Setup.exe
+          test "$#" -eq 1
+          echo "$EXPECTED  $1" | sha256sum --check --strict
+
+      - name: Attest the build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: setup/TSN.PowerGuard-*-Setup.exe

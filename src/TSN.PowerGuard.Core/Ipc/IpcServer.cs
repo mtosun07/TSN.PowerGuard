@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
@@ -15,16 +16,24 @@ namespace TSN.PowerGuard.Ipc
     /// </summary>
     /// <remarks>
     /// The pipe can be used by the users who are signed in at this computer, by its administrators and by the system.
-    /// Access over the network is denied. The events are raised on thread pool threads.
+    /// Access over the network is denied. The number of connections and messages of each Windows session is limited;
+    /// a connection beyond the limits is closed. While the server runs there is always an instance of the pipe, so no
+    /// other program can take its name. The events are raised on thread pool threads.
     /// </remarks>
     public sealed class IpcServer : IDisposable
     {
         /// <summary>Initializes the service end of a named pipe. Nothing is accepted before <see cref="Start"/> is called.</summary>
         /// <param name="pipeName">The name of the pipe.</param>
         /// <exception cref="ArgumentNullException"><paramref name="pipeName"/> is <see langword="null"/>.</exception>
-        public IpcServer(string pipeName)
+        public IpcServer(string pipeName) : this(pipeName, IpcLimits.Default)
+        {
+        }
+        internal IpcServer(string pipeName, IpcLimits limits)
         {
             _pipeName = pipeName ?? throw new ArgumentNullException(nameof(pipeName));
+            _limits = limits;
+            _clock = Stopwatch.StartNew();
+            _budgets = new Dictionary<int, MessageBudget>();
             _channels = new List<IpcChannel>();
             _cancellation = new CancellationTokenSource();
         }
@@ -32,12 +41,19 @@ namespace TSN.PowerGuard.Ipc
 
 
         private const int _bufferSize = 65536;
+        private const int _failuresBeforeFault = 3;
+        private const string _nameTaken = "another account uses the name of the channel";
 
         private static readonly TimeSpan _retryDelay = TimeSpan.FromSeconds(1);
+        private static readonly TimeSpan _lostClientDelay = TimeSpan.FromMilliseconds(100);
 
         private readonly string _pipeName;
+        private readonly IpcLimits _limits;
+        private readonly Stopwatch _clock;
+        private readonly Dictionary<int, MessageBudget> _budgets;
         private readonly List<IpcChannel> _channels;
         private readonly CancellationTokenSource _cancellation;
+        private volatile string _fault;
         private int _started;
 
         /// <summary>The name of the pipe of the installed service.</summary>
@@ -45,7 +61,11 @@ namespace TSN.PowerGuard.Ipc
 
         /// <summary>Occurs when a message that uses the current version of the protocol was received. A message of another version is answered with <see cref="IpcMessageTypes.Incompatible"/> and not reported.</summary>
         public event EventHandler<IpcMessageEventArgs> MessageReceived;
+        /// <summary>Occurs when <see cref="Fault"/> has changed.</summary>
+        public event EventHandler FaultChanged;
 
+        /// <summary>Gets the reason why no application can connect, or <see langword="null"/> while the pipe is open. It is set after several failed attempts to open the pipe, for example because another program uses its name; the attempts go on.</summary>
+        public string Fault => _fault;
         /// <summary>Gets the Windows sessions that have at least one connected application.</summary>
         public IReadOnlyList<int> Sessions
         {
@@ -68,6 +88,55 @@ namespace TSN.PowerGuard.Ipc
             security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.InteractiveSid, null), PipeAccessRights.ReadWrite, AccessControlType.Allow));
             return new NamedPipeServerStream(_pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, _bufferSize, _bufferSize, security);
         }
+        /// <summary>Opens an instance of the pipe. If the name already belongs to a pipe of another account, Windows can add the instance to that pipe without an error, with the access rights the other account chose; such an instance is not used.</summary>
+        private bool TryCreateStream(out NamedPipeServerStream stream, out string reason)
+        {
+            stream = null;
+            try
+            {
+                stream = CreateStream();
+                if (PipeIdentity.IsServerTrusted(stream))
+                {
+                    reason = null;
+                    return true;
+                }
+                reason = _nameTaken;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                reason = ex.Message.Trim();
+            }
+            stream?.Dispose();
+            stream = null;
+            return false;
+        }
+        private void SetFault(string fault)
+        {
+            if (string.Equals(_fault, fault, StringComparison.Ordinal))
+                return;
+            _fault = fault;
+            FaultChanged?.Invoke(this, EventArgs.Empty);
+        }
+        private bool TryTakeMessage(int sessionId)
+        {
+            var now = _clock.Elapsed;
+            lock (_channels)
+            {
+                if (!_budgets.TryGetValue(sessionId, out var budget))
+                {
+                    foreach (var unused in _budgets.Where(x => x.Value.IsFull(now)).Select(x => x.Key).ToArray())
+                        _budgets.Remove(unused);
+                    budget = new MessageBudget(_limits.MessageBurst, _limits.MessagesPerSecond, now);
+                    _budgets.Add(sessionId, budget);
+                }
+                return budget.TryTake(now);
+            }
+        }
+        private bool IsWithinLimits(int sessionId)
+        {
+            lock (_channels)
+                return !_cancellation.IsCancellationRequested && TryTakeMessage(sessionId) && _channels.Count <= _limits.Connections && _channels.Count(x => x.SessionId == sessionId) <= _limits.ConnectionsPerSession;
+        }
         private void Add(NamedPipeServerStream stream)
         {
             var identified = false;
@@ -80,16 +149,21 @@ namespace TSN.PowerGuard.Ipc
                     identified = true;
                 }
                 return isAdministrator;
-            });
+            }, _limits.FirstMessage);
             channel.MessageReceived += OnMessageReceived;
             channel.Closed += OnClosed;
             lock (_channels)
                 _channels.Add(channel);
-            channel.Start();
+            if (IsWithinLimits(channel.SessionId))
+                channel.Start();
+            else
+                channel.Dispose();
         }
         private void OnMessageReceived(object sender, IpcMessageEventArgs e)
         {
-            if (e.Message.Version == IpcMessage.ProtocolVersion)
+            if (!TryTakeMessage(e.Channel.SessionId))
+                e.Channel.Dispose();
+            else if (e.Message.Version == IpcMessage.ProtocolVersion)
                 MessageReceived?.Invoke(this, e);
             else
                 e.Channel.Send(IpcMessage.Incompatible());
@@ -102,26 +176,54 @@ namespace TSN.PowerGuard.Ipc
         private async Task AcceptAsync()
         {
             var token = _cancellation.Token;
-            while (!token.IsCancellationRequested)
+            NamedPipeServerStream waiting = null;
+            var failures = 0;
+            try
             {
-                NamedPipeServerStream stream = null;
-                try
+                while (!token.IsCancellationRequested)
                 {
-                    stream = CreateStream();
-                    await stream.WaitForConnectionAsync(token).ConfigureAwait(false);
-                    Add(stream);
-                }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ObjectDisposedException || ex is OperationCanceledException)
-                {
-                    stream?.Dispose();
-                    try
+                    if (waiting == null && !TryCreateStream(out waiting, out var reason))
                     {
+                        if (++failures >= _failuresBeforeFault)
+                            SetFault(_fault ?? reason);
                         await Task.Delay(_retryDelay, token).ConfigureAwait(false);
+                        continue;
                     }
-                    catch (OperationCanceledException)
+                    failures = 0;
+                    SetFault(null);
+                    var isConnected = await TryWaitAsync(waiting, token).ConfigureAwait(false);
+                    if (token.IsCancellationRequested)
+                        return;
+                    var current = waiting;
+                    TryCreateStream(out waiting, out _);
+                    if (isConnected)
+                        Add(current);
+                    else
                     {
+                        current.Dispose();
+                        await Task.Delay(_lostClientDelay, token).ConfigureAwait(false);
                     }
                 }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            finally
+            {
+                waiting?.Dispose();
+            }
+        }
+
+        private static async Task<bool> TryWaitAsync(NamedPipeServerStream stream, CancellationToken token)
+        {
+            try
+            {
+                await stream.WaitForConnectionAsync(token).ConfigureAwait(false);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException || ex is OperationCanceledException)
+            {
+                return false;
             }
         }
 

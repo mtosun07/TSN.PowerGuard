@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
@@ -87,6 +88,13 @@ namespace TSN.PowerGuard.Service
             }
         }
 
+        /// <summary>Starts the application in those of the given sessions that are active and have no connected application, as after an update that closed it.</summary>
+        public void Reopen(IReadOnlyList<int> sessions)
+        {
+            var connected = _server.Sessions;
+            foreach (var session in GetActiveSessions().Where(x => sessions.Contains(x) && !connected.Contains(x)))
+                TryStart(session, out _);
+        }
         public bool TryPresent(out string reason)
         {
             reason = _noSession;

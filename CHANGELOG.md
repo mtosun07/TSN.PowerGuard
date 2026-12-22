@@ -2,11 +2,31 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.5.0] - 2026-12-22
+
+### Security
+
+- **Local channel:** the service limits the connections and messages of each Windows session, so that one program cannot slow it down for everyone.
+- **Local channel:** the service uses its pipe only if it owns it, and keeps the name in use for as long as it runs. If the pipe cannot be opened, this is logged (`PG2301`, `PG2302`).
+- **Event log:** events that cannot be written at once are kept and written later; if too many wait, the number of lost events is logged (`PG2304`). Repeated refused requests are logged as one count per minute (`PG2303`).
+- **Device search:** announcements are followed only if they come from a device that the search found on the local network.
+- **Releases:** the setup file is built and attested in jobs that are separate from the tests and their packages.
 
 ### Added
 
 - A **Donate** button in the **About** tab. It opens the new README section **Support the project** in the web browser.
+- README: a note under **Limitations** on how far the detection relies on the local network.
+
+### Changed
+
+- If another program keeps the file of the service open during an update, the setup says so instead of reporting that the service could not be stopped.
+- The terms of this version name the reliance on the local network as a known risk.
+
+### Fixed
+
+- If the event log was held open by another program when it reached its size limit, the old log was deleted and new events were not written.
+- If an update was cancelled or failed after it had stopped the service, the service stayed stopped until the next start of Windows.
+- After an update, the application is started again also in the active sessions of the other signed-in users in which it was running. This takes effect with the update that follows this version.
 
 ## [2.4.3] - 2026-12-22
 
@@ -171,6 +191,8 @@ First public release.
 - English and Turkish user interface with separate language files.
 - Setup program in English and Turkish for Windows 7 SP1, Windows 8.1, Windows 10 and Windows 11.
 
+[2.5.0]: ../../releases/tag/v2.5.0
+[2.4.3]: ../../releases/tag/v2.4.3
 [2.4.2]: ../../releases/tag/v2.4.2
 [2.4.1]: ../../releases/tag/v2.4.1
 [2.4.0]: ../../releases/tag/v2.4.0

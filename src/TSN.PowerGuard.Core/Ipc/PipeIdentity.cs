@@ -69,7 +69,7 @@ namespace TSN.PowerGuard.Ipc
             return result;
         }
         /// <summary>Determines whether the pipe was created by the service.</summary>
-        /// <param name="stream">The application end of a connection.</param>
+        /// <param name="stream">The application end of a connection, or an instance of the pipe that the service has just opened.</param>
         /// <returns><see langword="true"/> if the owner of the pipe is the system, the Administrators group or the current user; otherwise, <see langword="false"/>.</returns>
         /// <remarks>
         /// While the service is not running, another signed-in user could create a pipe of the same name and show

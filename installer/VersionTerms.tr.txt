@@ -1,7 +1,7 @@
-﻿TSN PowerGuard 2.4.3 Kullanım Koşulları
+﻿TSN PowerGuard 2.5.0 Kullanım Koşulları
 =======================================
 
-Bu metin, TSN PowerGuard ("Yazılım") 2.4.3 sürümünün koşullarıdır. Kurulumda kabul için gösterilir ve Yazılımla birlikte kurulur. "Geliştirici", LICENSE.txt dosyasında adı geçen telif hakkı sahibidir.
+Bu metin, TSN PowerGuard ("Yazılım") 2.5.0 sürümünün koşullarıdır. Kurulumda kabul için gösterilir ve Yazılımla birlikte kurulur. "Geliştirici", LICENSE.txt dosyasında adı geçen telif hakkı sahibidir.
 
 ÖNEMLİ: Yazılım; elektrik kesintisinin veya beklenmeyen bir kapanmanın yaralanmaya, ölüme ya da ciddi zarara yol açabileceği sistemlerde kullanılmamalıdır. Tıbbi cihazlar, yaşam desteği, endüstriyel denetim ve güvenlik sistemleri bunlara örnektir.
 
@@ -11,6 +11,7 @@ Bu metin, TSN PowerGuard ("Yazılım") 2.4.3 sürümünün koşullarıdır. Kuru
 
 3. Bu sürümün bilinen riskleri: Bunlarla sınırlı olmamak üzere:
    - Yanlış alarm veya kaçırılan kesinti; örneğin izlenen bir cihaz UPS'e takılıysa ya da ağ düzeni değiştiyse.
+   - Algılama, yerel ağdaki cihazların yanıtlarına dayanır. Bu ağa erişebilen biri yanlış alarma, uyarı yanıtlanmazsa bilgisayarın kapanmasına yol açabilir.
    - Kapatma sırasında, kapanmayı engelleyen programlar varsayılan olarak zorla kapatılır; bu programlardaki kaydedilmemiş veriler kaybolur. Hazırda bekletme seçili olup başlatılamazsa bilgisayar kapatılır. Kapatma veya hazırda bekletme istendikten sonra bilgisayar hâlâ çalışıyor ve izlenen hiçbir cihaz yanıt vermiyorsa kapatma yeniden istenir ve programlar, zorla kapatma ayarı kapalı olsa da zorla kapatılır.
    - Girilen UPS süresi bir tahmindir; akü yaşlandıkça kısalır. Kapatma, hazırda bekletme ise daha da çok, geç kalabilir.
    - Koruma duraklatıldığında (en çok bir hafta) veya kapatıldığında kesintiye karşı işlem yapılmaz.

@@ -142,5 +142,13 @@
         public const string SettingsUnreadable = "PG2202";
         /// <summary>The settings file that could not be read when the service started was read and is used.</summary>
         public const string SettingsReadLater = "PG2203";
+        /// <summary>The channel to the applications could not be opened, so no warning can be shown; it is tried again. Value: the reason.</summary>
+        public const string ChannelBlocked = "PG2301";
+        /// <summary>The channel to the applications was opened after all.</summary>
+        public const string ChannelOpened = "PG2302";
+        /// <summary>More requests that only administrators may make were refused after the one that was recorded. Values: their number, the Windows session of the application.</summary>
+        public const string RequestsRefused = "PG2303";
+        /// <summary>Events were lost because the event log could not be written for a long time. Value: their number.</summary>
+        public const string EventsLost = "PG2304";
     }
 }

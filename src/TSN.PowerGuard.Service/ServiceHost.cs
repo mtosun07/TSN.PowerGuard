@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Threading;
@@ -29,6 +30,7 @@ namespace TSN.PowerGuard.Service
             _gate = new object();
             _bootTime = SystemClock.BootTime;
             _log = new EventLogFile(AppPaths.LogFile, AppPaths.OldLogFile, () => DateTime.Now);
+            _refusals = new RefusedRequestLog(_log, () => _uptime.Elapsed);
             _settings = LoadSettings(out _migratedLegacy, out _settingsUnread);
             ApplyPresentation(_settings);
             var clock = new SystemClock();
@@ -36,7 +38,8 @@ namespace TSN.PowerGuard.Service
             var wifi = new WlanClient();
             var adapters = new NetworkAdapters();
             _server = new IpcServer(AppPaths.PipeName);
-            _monitor = new PowerMonitor(_settings, clock, pinger, wifi, adapters, _log, new SystemShutdown(() => _translator[_shutdownCommentKey]), new SessionLauncher(_server, Path.Combine(AppDomain.CurrentDomain.BaseDirectory, _applicationFile)), new FileAdapterStateStore(AppPaths.StateFile), new FileLearnedDeviceStore(AppPaths.LearnedDevicesFile), new LanSweeper(), SystemClock.Uptime);
+            _launcher = new SessionLauncher(_server, Path.Combine(AppDomain.CurrentDomain.BaseDirectory, _applicationFile));
+            _monitor = new PowerMonitor(_settings, clock, pinger, wifi, adapters, _log, new SystemShutdown(() => _translator[_shutdownCommentKey]), _launcher, new FileAdapterStateStore(AppPaths.StateFile), new FileLearnedDeviceStore(AppPaths.LearnedDevicesFile), new LanSweeper(), SystemClock.Uptime);
             _internetMonitor = new InternetMonitor(_settings, clock, pinger, wifi, adapters, _log, new FileMetricStateStore(AppPaths.StateFile));
             _cancellation = new CancellationTokenSource();
             _thread = new Thread(Watch) { IsBackground = true, Name = nameof(PowerMonitor) };
@@ -58,7 +61,10 @@ namespace TSN.PowerGuard.Service
         private readonly object _gate;
         private readonly DateTime _bootTime;
         private readonly EventLogFile _log;
+        private readonly RefusedRequestLog _refusals;
+        private readonly Stopwatch _uptime = Stopwatch.StartNew();
         private readonly IpcServer _server;
+        private readonly SessionLauncher _launcher;
         private readonly PowerMonitor _monitor;
         private readonly InternetMonitor _internetMonitor;
         private readonly CancellationTokenSource _cancellation;
@@ -134,8 +140,18 @@ namespace TSN.PowerGuard.Service
                 _server.Broadcast(IpcMessage.Settings(settings, _serviceVersion));
             }
         }
+        private void OnFaultChanged(object sender, EventArgs e)
+        {
+            var fault = _server.Fault;
+            if (fault == null)
+                _log.Write(EventIds.ChannelOpened);
+            else
+                _log.Write(EventIds.ChannelBlocked, fault);
+        }
         private void OnStatusChanged(object sender, EventArgs e)
         {
+            _refusals.Flush();
+            _log.Flush();
             MonitorStatus status;
             lock (_gate)
             {
@@ -158,10 +174,10 @@ namespace TSN.PowerGuard.Service
                 case IpcMessageTypes.PauseInternet when !e.Channel.IsAdministrator:
                 case IpcMessageTypes.PauseBoth when !e.Channel.IsAdministrator:
                 case IpcMessageTypes.TrustDevice when !e.Channel.IsAdministrator:
-                    _log.Write(EventIds.RequestRefused, e.Message.Type, e.Channel.SessionId);
+                    _refusals.Write(e.Message.Type, e.Channel.SessionId);
                     break;
                 case IpcMessageTypes.SaveSettings when !e.Channel.IsAdministrator:
-                    _log.Write(EventIds.RequestRefused, e.Message.Type, e.Channel.SessionId);
+                    _refusals.Write(e.Message.Type, e.Channel.SessionId);
                     e.Channel.Send(IpcMessage.SaveRefused());
                     break;
                 case IpcMessageTypes.Hello:
@@ -244,7 +260,9 @@ namespace TSN.PowerGuard.Service
             return settings;
         }
 
-        public void Start()
+        /// <summary>Starts the watchers and accepts the applications.</summary>
+        /// <param name="reopensApplications"><see langword="true"/> to start the application in the sessions in which it was running when the service was last stopped.</param>
+        public void Start(bool reopensApplications)
         {
             if (Interlocked.CompareExchange(ref _state, 1, 0) != 0)
                 return;
@@ -265,9 +283,13 @@ namespace TSN.PowerGuard.Service
             _monitor.StatusChanged += OnStatusChanged;
             _internetMonitor.StatusChanged += OnStatusChanged;
             _server.MessageReceived += OnMessageReceived;
+            _server.FaultChanged += OnFaultChanged;
             _server.Start();
             _thread.Start();
             _internetThread.Start();
+            var sessions = ApplicationSessionsFile.Take(AppPaths.SessionsFile, _bootTime);
+            if (reopensApplications)
+                _launcher.Reopen(sessions);
         }
         public void NotifyResumed() => _monitor.NotifyResumed();
         public void Dispose()
@@ -278,6 +300,8 @@ namespace TSN.PowerGuard.Service
             lock (_gate)
                 _settingsUnread = false;
             _settingsTimer.Dispose();
+            if (state == 1)
+                ApplicationSessionsFile.Save(AppPaths.SessionsFile, _server.Sessions, _bootTime);
             _cancellation.Cancel();
             var threadsStopped = state != 1 || (_thread.Join(_stopTimeout) && _internetThread.Join(_stopTimeout));
             if (state == 1 && threadsStopped)
@@ -285,6 +309,7 @@ namespace TSN.PowerGuard.Service
             _monitor.StatusChanged -= OnStatusChanged;
             _internetMonitor.StatusChanged -= OnStatusChanged;
             _server.MessageReceived -= OnMessageReceived;
+            _server.FaultChanged -= OnFaultChanged;
             _server.Dispose();
             if (state == 0 || (!_thread.IsAlive && !_internetThread.IsAlive))
             {

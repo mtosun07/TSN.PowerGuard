@@ -169,16 +169,74 @@ namespace TSN.PowerGuard.Tests.Logging
             }
         }
         [TestMethod]
-        public void Write_FileLockedByAnotherProcess_DropsTheEventWithoutThrowing()
+        public void Write_FileLockedByAnotherProcess_WritesTheEventInOrderWhenTheFileIsFree()
         {
             using (var folder = new TemporaryFolder())
             {
                 var log = CreateLog(folder);
                 log.Write(EventIds.ShuttingDown);
                 using (new FileStream(folder.Combine("log.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-                    log.Write(EventIds.ShuttingDown);
+                    log.Write(EventIds.OutageEnded, "Modem", 12);
+                Assert.AreEqual(1, EventLogFile.Read(folder.Combine("log.txt")).Count);
+                log.Flush();
+                log.Flush();
+                log.Write(EventIds.WatcherStopped);
+                CollectionAssert.AreEqual(new[] { EventIds.ShuttingDown, EventIds.OutageEnded, EventIds.WatcherStopped }, EventLogFile.Read(folder.Combine("log.txt")).Select(x => x.Id).ToArray());
+            }
+        }
+        [TestMethod]
+        public void Write_FileLockedForVeryManyEvents_KeepsTheNewestAndRecordsHowManyWereLost()
+        {
+            using (var folder = new TemporaryFolder())
+            {
+                var log = CreateLog(folder);
                 log.Write(EventIds.ShuttingDown);
+                using (new FileStream(folder.Combine("log.txt"), FileMode.Open, FileAccess.Read, FileShare.None))
+                    for (var i = 0; i < 300; i++)
+                        log.Write(EventIds.OutageEnded, "Modem", i);
+                log.Flush();
+                var entries = EventLogFile.Read(folder.Combine("log.txt"));
+                Assert.AreEqual(EventIds.EventsLost, entries[1].Id);
+                Assert.AreEqual("44", entries[1].Values.Single());
+                CollectionAssert.AreEqual(Enumerable.Range(44, 256).Select(x => x.ToString(CultureInfo.InvariantCulture)).ToArray(), entries.Skip(2).Select(x => x.Values[1]).ToArray());
+            }
+        }
+        [TestMethod]
+        public void Write_LogAboveTheLimitIsHeldOpen_KeepsTheOldLogAndWritesTheEvent()
+        {
+            using (var folder = new TemporaryFolder())
+            {
+                var log = CreateLog(folder);
+                log.MaxKilobytes = 1;
+                File.WriteAllText(folder.Combine("log.old.txt"), "previous old");
+                File.WriteAllText(folder.Combine("log.txt"), new string('a', 2000) + "\r\n");
+                using (new FileStream(folder.Combine("log.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    log.Write(EventIds.ShuttingDown);
+                Assert.AreEqual("previous old", File.ReadAllText(folder.Combine("log.old.txt")));
+                Assert.AreEqual(EventIds.ShuttingDown, EventLogFile.Read(folder.Combine("log.txt"))[1].Id);
+            }
+        }
+        [TestMethod]
+        public void RefusedRequests_ManyFromOneSession_AreRecordedOnceAndThenAsOneCountPerMinute()
+        {
+            using (var folder = new TemporaryFolder())
+            {
+                var now = TimeSpan.Zero;
+                var refusals = new RefusedRequestLog(CreateLog(folder), () => now);
+                for (var i = 0; i < 100; i++)
+                    refusals.Write("pauseInternet", 1);
+                refusals.Write("saveSettings", 2);
+                now = TimeSpan.FromSeconds(59);
+                refusals.Flush();
                 Assert.AreEqual(2, EventLogFile.Read(folder.Combine("log.txt")).Count);
+                now = TimeSpan.FromSeconds(60);
+                refusals.Flush();
+                refusals.Write("pauseInternet", 1);
+                refusals.Write("saveSettings", 2);
+                CollectionAssert.AreEqual(new[] { "PG2011 pauseInternet 1", "PG2011 saveSettings 2", "PG2303 99 1", "PG2011 saveSettings 2" }, EventLogFile.Read(folder.Combine("log.txt")).Select(x => x.Id + " " + string.Join(" ", x.Values)).ToArray());
+                now = TimeSpan.FromSeconds(120);
+                refusals.Flush();
+                Assert.AreEqual("1", EventLogFile.Read(folder.Combine("log.txt"))[4].Values[0]);
             }
         }
         [TestMethod] public void Write_NullIdentifier_ThrowsArgumentNullException() => Assert.ThrowsException<ArgumentNullException>(() => new EventLogFile("log.txt", "log.old.txt", () => _time).Write(null));

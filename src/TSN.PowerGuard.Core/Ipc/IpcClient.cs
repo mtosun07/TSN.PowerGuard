@@ -68,7 +68,7 @@ namespace TSN.PowerGuard.Ipc
         private async Task ServeAsync(NamedPipeClientStream stream, CancellationToken token)
         {
             var closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            using (var channel = new IpcChannel(stream, Process.GetCurrentProcess().SessionId, null))
+            using (var channel = new IpcChannel(stream, Process.GetCurrentProcess().SessionId, null, Timeout.InfiniteTimeSpan))
             using (token.Register(channel.Dispose))
             {
                 channel.MessageReceived += (sender, e) => MessageReceived?.Invoke(this, e);

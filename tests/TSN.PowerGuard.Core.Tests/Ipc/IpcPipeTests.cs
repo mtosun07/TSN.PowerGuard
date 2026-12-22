@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
+using System.IO;
 using System.IO.Pipes;
 using System.Linq;
 using System.Text;
@@ -18,6 +20,13 @@ namespace TSN.PowerGuard.Tests.Ipc
 
         private static string CreatePipeName() => "TSN.PowerGuard.Tests." + Guid.NewGuid().ToString("N");
         private static bool WaitFor(Func<bool> condition) => SpinWait.SpinUntil(condition, TimeSpan.FromSeconds(15));
+        private static NamedPipeClientStream Connect(string name)
+        {
+            var stream = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+            stream.Connect(15000);
+            return stream;
+        }
+        private static bool IsClosedByService(NamedPipeClientStream stream) => stream.ReadAsync(new byte[1], 0, 1).Wait(TimeSpan.FromSeconds(15));
         private static byte[] Frame(string json) => BitConverter.GetBytes(Encoding.UTF8.GetByteCount(json)).Concat(Encoding.UTF8.GetBytes(json)).ToArray();
 
         [TestMethod]
@@ -131,6 +140,161 @@ namespace TSN.PowerGuard.Tests.Ipc
                     Assert.IsTrue(WaitFor(() => received.Count == 2));
                     CollectionAssert.AreEqual(new[] { IpcMessageTypes.Hello, IpcMessageTypes.Resume }, received.ToArray());
                 }
+            }
+        }
+        [TestMethod]
+        [Timeout(_timeout)]
+        public void Start_SessionOpensMoreConnectionsThanAllowed_ClosesOnlyTheNewOneUntilAnotherLeaves()
+        {
+            var name = CreatePipeName();
+            var hello = Frame(IpcMessage.Hello().ToString());
+            var received = 0;
+            using (var server = new IpcServer(name, new IpcLimits(2, 64, TimeSpan.FromMinutes(1), 256, 10)))
+            {
+                server.MessageReceived += (sender, e) => Interlocked.Increment(ref received);
+                server.Start();
+                using (var first = Connect(name))
+                {
+                    using (Connect(name))
+                    using (var third = Connect(name))
+                        Assert.IsTrue(IsClosedByService(third));
+                    first.Write(hello, 0, hello.Length);
+                    Assert.IsTrue(WaitFor(() => Volatile.Read(ref received) == 1));
+                    Assert.IsTrue(WaitFor(() =>
+                    {
+                        using (var next = Connect(name))
+                            try
+                            {
+                                next.Write(hello, 0, hello.Length);
+                                return SpinWait.SpinUntil(() => Volatile.Read(ref received) == 2, 500);
+                            }
+                            catch (IOException)
+                            {
+                                return false;
+                            }
+                    }));
+                }
+            }
+        }
+        [TestMethod]
+        [Timeout(_timeout)]
+        public void Start_ConnectionThatSendsNothing_IsClosedWhileTheOneThatGreetedStays()
+        {
+            var name = CreatePipeName();
+            var received = 0;
+            using (var server = new IpcServer(name, new IpcLimits(8, 64, TimeSpan.FromSeconds(1), 256, 10)))
+            using (var client = new IpcClient(name))
+            {
+                server.MessageReceived += (sender, e) => Interlocked.Increment(ref received);
+                server.Start();
+                client.Start();
+                Assert.IsTrue(WaitFor(() => Volatile.Read(ref received) == 1));
+                using (var silent = Connect(name))
+                    Assert.IsTrue(IsClosedByService(silent));
+                Assert.IsTrue(client.Send(IpcMessage.Resume()));
+                Assert.IsTrue(WaitFor(() => Volatile.Read(ref received) == 2));
+            }
+        }
+        [TestMethod]
+        [Timeout(_timeout)]
+        public void MessageReceived_SessionSendsMoreThanItsBudget_StopsReportingAlsoAfterReconnecting()
+        {
+            var name = CreatePipeName();
+            var received = 0;
+            using (var server = new IpcServer(name, new IpcLimits(8, 64, TimeSpan.FromMinutes(1), 5, 0)))
+            {
+                server.MessageReceived += (sender, e) => Interlocked.Increment(ref received);
+                server.Start();
+                var hellos = Enumerable.Repeat(Frame(IpcMessage.Hello().ToString()), 10).SelectMany(x => x).ToArray();
+                using (var stream = Connect(name))
+                {
+                    stream.Write(hellos, 0, hellos.Length);
+                    Assert.IsTrue(IsClosedByService(stream));
+                }
+                using (var again = Connect(name))
+                    Assert.IsTrue(IsClosedByService(again));
+                Assert.AreEqual(4, Volatile.Read(ref received));
+            }
+        }
+        [TestMethod]
+        [Timeout(_timeout)]
+        public void Send_ApplicationDoesNotRead_ClosesTheConnectionAtOneMegabyte()
+        {
+            var name = CreatePipeName();
+            var message = IpcMessage.TrustDevice(new string('a', 60000));
+            var sent = 0;
+            var closed = 0;
+            using (var server = new IpcServer(name))
+            {
+                server.MessageReceived += (sender, e) =>
+                {
+                    while (sent < 256 && e.Channel.Send(message))
+                        sent++;
+                    Volatile.Write(ref closed, e.Channel.IsOpen ? -1 : 1);
+                };
+                server.Start();
+                using (var stream = Connect(name))
+                {
+                    var hello = Frame(IpcMessage.Hello().ToString());
+                    stream.Write(hello, 0, hello.Length);
+                    Assert.IsTrue(WaitFor(() => Volatile.Read(ref closed) != 0));
+                    Assert.AreEqual(1, closed);
+                    Assert.IsTrue(sent >= 17 && sent <= 20, sent.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+        }
+        [TestMethod]
+        [Timeout(_timeout)]
+        public void Start_ApplicationsConnectAndLeaveAtOnce_NeverLeavesTheNameFree()
+        {
+            var name = CreatePipeName();
+            var taken = 0;
+            var attempts = 0;
+            using (var server = new IpcServer(name, new IpcLimits(8, 64, TimeSpan.FromMinutes(1), int.MaxValue, 0)))
+            using (var stop = new ManualResetEventSlim())
+            {
+                server.Start();
+                Connect(name).Dispose();
+                var taker = Task.Run(() =>
+                {
+                    while (!stop.IsSet)
+                        try
+                        {
+                            attempts++;
+                            using (new NamedPipeServerStream(name, PipeDirection.InOut, 1))
+                                taken++;
+                        }
+                        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                        {
+                        }
+                });
+                for (var i = 0; i < 40; i++)
+                    Connect(name).Dispose();
+                stop.Set();
+                taker.Wait();
+                Assert.IsTrue(attempts > 100);
+                Assert.AreEqual(0, taken);
+            }
+        }
+        [TestMethod]
+        [Timeout(_timeout)]
+        public void Fault_NameIsUsedByAnotherPipe_IsReportedUntilTheNameIsFree()
+        {
+            var name = CreatePipeName();
+            var changes = 0;
+            using (var server = new IpcServer(name))
+            using (var client = new IpcClient(name))
+            {
+                server.FaultChanged += (sender, e) => Interlocked.Increment(ref changes);
+                using (new NamedPipeServerStream(name, PipeDirection.InOut, 1))
+                {
+                    server.Start();
+                    Assert.IsTrue(WaitFor(() => server.Fault != null));
+                }
+                Assert.IsTrue(WaitFor(() => server.Fault == null));
+                Assert.AreEqual(2, Volatile.Read(ref changes));
+                client.Start();
+                Assert.IsTrue(WaitFor(() => client.IsConnected));
             }
         }
         [TestMethod]

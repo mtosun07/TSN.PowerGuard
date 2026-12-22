@@ -11,8 +11,9 @@ namespace TSN.PowerGuard.Logging
     /// previous one, and a new file is started.
     /// </summary>
     /// <remarks>
-    /// Writing never throws because of the file system: an event that cannot be written is dropped, so that a full
-    /// disk or a locked file cannot stop the watcher.
+    /// Writing never throws because of the file system, so that a full disk or a locked file cannot stop the watcher.
+    /// An event that cannot be written is kept in memory and written with the next event or by <see cref="Flush"/>.
+    /// When too many events wait, the oldest are dropped and their number is recorded.
     /// </remarks>
     public sealed class EventLogFile : IEventLog
     {
@@ -27,18 +28,25 @@ namespace TSN.PowerGuard.Logging
             _oldPath = oldPath ?? throw new ArgumentNullException(nameof(oldPath));
             _clock = clock ?? throw new ArgumentNullException(nameof(clock));
             _maxKilobytes = _defaultMaxKilobytes;
+            _unwritten = new Queue<string>();
         }
 
 
 
         private const int _defaultMaxKilobytes = 1024;
         private const int _bytesPerKilobyte = 1024;
+        private const int _maximumUnwritten = 256;
+        private const int _unbuffered = 1;
         private const string _lineBreak = "\r\n";
+
+        private static readonly UTF8Encoding _encoding = new UTF8Encoding(true);
 
         private readonly object _gate = new object();
         private readonly string _path;
         private readonly string _oldPath;
         private readonly Func<DateTime> _clock;
+        private readonly Queue<string> _unwritten;
+        private int _dropped;
         private volatile Translator _translator;
         private volatile int _maxKilobytes;
 
@@ -64,8 +72,49 @@ namespace TSN.PowerGuard.Logging
                 Directory.CreateDirectory(file.DirectoryName);
             else if (file.Length > (long)_maxKilobytes * _bytesPerKilobyte)
             {
-                File.Delete(_oldPath);
-                File.Move(_path, _oldPath);
+                try
+                {
+                    if (File.Exists(_oldPath))
+                        File.Replace(_path, _oldPath, null);
+                    else
+                        File.Move(_path, _oldPath);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                }
+            }
+        }
+        private void Append(string text)
+        {
+            using (var stream = new FileStream(_path, FileMode.Append, FileAccess.Write, FileShare.Read, _unbuffered))
+            {
+                var length = stream.Length;
+                var bytes = _encoding.GetBytes(length == 0L ? (char)0xFEFF + text : text);
+                try
+                {
+                    stream.Write(bytes, 0, bytes.Length);
+                }
+                catch (IOException)
+                {
+                    stream.SetLength(length);
+                    throw;
+                }
+            }
+        }
+        private string Format(string eventId, params object[] values) => LogEntry.Format(_clock(), eventId, values, _translator) + _lineBreak;
+        private void WriteUnwritten()
+        {
+            if (_unwritten.Count == 0)
+                return;
+            try
+            {
+                Rotate();
+                Append((_dropped > 0 ? Format(EventIds.EventsLost, _dropped) : string.Empty) + string.Concat(_unwritten));
+                _unwritten.Clear();
+                _dropped = 0;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
             }
         }
 
@@ -73,18 +122,22 @@ namespace TSN.PowerGuard.Logging
         /// <exception cref="ArgumentNullException"><paramref name="eventId"/> is <see langword="null"/>.</exception>
         public void Write(string eventId, params object[] values)
         {
-            var line = LogEntry.Format(_clock(), eventId, values ?? Array.Empty<object>(), _translator) + _lineBreak;
+            var line = Format(eventId, values ?? Array.Empty<object>());
             lock (_gate)
-                try
-                {
-                    Rotate();
-                    using (var stream = new FileStream(_path, FileMode.Append, FileAccess.Write, FileShare.Read))
-                    using (var writer = new StreamWriter(stream, new UTF8Encoding(true)))
-                        writer.Write(line);
-                }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-                {
-                }
+            {
+                _unwritten.Enqueue(line);
+                WriteUnwritten();
+                if (_unwritten.Count <= _maximumUnwritten)
+                    return;
+                _unwritten.Dequeue();
+                _dropped++;
+            }
+        }
+        /// <summary>Tries again to write the events that could not be written. It does nothing when no event waits.</summary>
+        public void Flush()
+        {
+            lock (_gate)
+                WriteUnwritten();
         }
 
         /// <summary>Reads the entries of a log file while it may still be written to.</summary>

@@ -20,7 +20,8 @@ namespace TSN.PowerGuard
     /// <remarks>
     /// The list that a router shows on its own pages can be read only with the password of the router, so a device
     /// that does not announce its name stays without one. The questions stay on the local network: Windows is asked
-    /// only if every DNS server it uses is there.
+    /// only if every DNS server it uses is there, and an announcement is followed only if it comes from one of the
+    /// devices that were found.
     /// </remarks>
     internal static class HostNameFinder
     {
@@ -117,7 +118,7 @@ namespace TSN.PowerGuard
                 return null;
             }
         }
-        private static async Task<Dictionary<string, Uri>> FindDescriptionsAsync(string adapterId)
+        private static async Task<Dictionary<string, Uri>> FindDescriptionsAsync(string adapterId, HashSet<string> addresses)
         {
             var found = new Dictionary<string, Uri>(StringComparer.OrdinalIgnoreCase);
             var local = FindLocalAddress(adapterId);
@@ -141,7 +142,7 @@ namespace TSN.PowerGuard
                         var answer = await receive.ConfigureAwait(false);
                         var sender = answer.RemoteEndPoint.Address.ToString();
                         var match = _location.Match(Encoding.ASCII.GetString(answer.Buffer));
-                        if (!found.ContainsKey(sender) && match.Success && Uri.TryCreate(match.Groups[1].Value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttp && string.Equals(uri.Host, sender, StringComparison.Ordinal))
+                        if (addresses.Contains(sender) && !found.ContainsKey(sender) && match.Success && Uri.TryCreate(match.Groups[1].Value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttp && string.Equals(uri.Host, sender, StringComparison.Ordinal))
                             found.Add(sender, uri);
                     }
                 }
@@ -171,12 +172,12 @@ namespace TSN.PowerGuard
                 return string.Empty;
             }
         }
-        private static async Task<Dictionary<string, string>> FindAnnouncedNamesAsync(string adapterId)
+        private static async Task<Dictionary<string, string>> FindAnnouncedNamesAsync(string adapterId, HashSet<string> addresses)
         {
             var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             using (var handler = new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, CheckCertificateRevocationList = true })
             using (var client = new HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(_descriptionTimeoutMilliseconds), MaxResponseContentBufferSize = _maximumDescriptionBytes })
-                foreach (var name in await Task.WhenAll((await FindDescriptionsAsync(adapterId).ConfigureAwait(false)).Select(async x => new KeyValuePair<string, string>(x.Key, await ReadDescriptionAsync(client, x.Value).ConfigureAwait(false)))).ConfigureAwait(false))
+                foreach (var name in await Task.WhenAll((await FindDescriptionsAsync(adapterId, addresses).ConfigureAwait(false)).Select(async x => new KeyValuePair<string, string>(x.Key, await ReadDescriptionAsync(client, x.Value).ConfigureAwait(false)))).ConfigureAwait(false))
                     names[name.Key] = name.Value;
             return names;
         }
@@ -188,9 +189,10 @@ namespace TSN.PowerGuard
         /// <returns>The names by address. A device without a name is left out.</returns>
         public static async Task<IReadOnlyDictionary<string, string>> FindAsync(string adapterId, string gateway, IEnumerable<string> addresses)
         {
-            var announced = FindAnnouncedNamesAsync(adapterId);
+            var known = new HashSet<string>(addresses.Where(x => IPAddress.TryParse(x, out var address) && address.AddressFamily == AddressFamily.InterNetwork), StringComparer.OrdinalIgnoreCase);
+            var announced = FindAnnouncedNamesAsync(adapterId, known);
             var asksWindows = UsesOnlyLocalServers();
-            var asked = await Task.WhenAll(addresses.Where(x => IPAddress.TryParse(x, out var address) && address.AddressFamily == AddressFamily.InterNetwork).Distinct(StringComparer.OrdinalIgnoreCase).Select(async x => new KeyValuePair<string, string>(x, await FindNameAsync(x, gateway, asksWindows).ConfigureAwait(false)))).ConfigureAwait(false);
+            var asked = await Task.WhenAll(known.Select(async x => new KeyValuePair<string, string>(x, await FindNameAsync(x, gateway, asksWindows).ConfigureAwait(false)))).ConfigureAwait(false);
             var names = asked.Where(x => x.Value.Length > 0).ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
             foreach (var name in (await announced.ConfigureAwait(false)).Where(x => x.Value.Length > 0))
                 names[name.Key] = name.Value;

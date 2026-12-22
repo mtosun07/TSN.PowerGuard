@@ -75,6 +75,8 @@ en.ServiceFailed=The {#AppName} service could not be registered or started (code
 tr.ServiceFailed={#AppName} hizmeti kaydedilemedi veya başlatılamadı (kod %1). Hizmet çalışana kadar bilgisayar korunmaz.
 en.ServiceStillRunning=The {#AppName} service could not be stopped, so its files cannot be replaced.%n%nRestart the computer and run this setup again. The installed version has not been changed.
 tr.ServiceStillRunning={#AppName} hizmeti durdurulamadı; bu yüzden dosyaları değiştirilemiyor.%n%nBilgisayar yeniden başlatılıp bu kurulum tekrar çalıştırılmalıdır. Kurulu sürümde değişiklik yapılmadı.
+en.ServiceFileInUse=The {#AppName} service has stopped, but another program keeps its file open, so the file cannot be replaced:%n%n%1%n%nClose that program, or restart the computer, and run this setup again. The installed version has not been changed.
+tr.ServiceFileInUse={#AppName} hizmeti durdu; ancak dosyasını başka bir program açık tuttuğu için dosya değiştirilemiyor:%n%n%1%n%nO program kapatılmalı veya bilgisayar yeniden başlatılmalı, ardından bu kurulum tekrar çalıştırılmalıdır. Kurulu sürümde değişiklik yapılmadı.
 en.ProgramFolderFixed={#AppName} can be installed only in %1, because its service runs with full rights and its files must be protected from other users. Run the setup without /DIR.
 tr.ProgramFolderFixed={#AppName} yalnızca %1 klasörüne kurulabilir; hizmeti tam yetkiyle çalıştığı için dosyaları diğer kullanıcılardan korunmalıdır. Kurulum /DIR olmadan çalıştırılmalıdır.
 en.ProgramFolderMoved={#AppName} is now installed in %1. The earlier program folder is no longer used and can be deleted:%n%n%2%n%nLanguage files that you added there must be copied to the lang folder of the new place first.
@@ -116,12 +118,15 @@ const
   NetFramework48Release = 528040;
   NetFrameworkPage = 'https://dotnet.microsoft.com/download/dotnet-framework/net48';
   ServiceAlreadyRunning = 1056;
+  ServiceNotFound = 1060;
+  ServiceNotRunning = 1062;
   ServiceStopChecks = 60;
   ServiceStopDelay = 500;
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#AppGuid}_is1';
 
 var
   PreviousFolder: String;
+  IsServiceStopped: Boolean;
 
 function HasCmdParam(const Name: String): Boolean;
 var
@@ -153,8 +158,17 @@ end;
 
 procedure StopService;
 begin
-  if ServiceExists then
+  IsServiceStopped := ServiceExists;
+  if IsServiceStopped then
     RunHidden(ExpandConstant('{sys}\net.exe'), 'stop {#ServiceName}');
+end;
+
+function StartService: Integer;
+begin
+  IsServiceStopped := False;
+  Result := RunHidden(ExpandConstant('{sys}\sc.exe'), 'start {#ServiceName} /reopen');
+  if Result = ServiceAlreadyRunning then
+    Result := 0;
 end;
 
 function IsInUse(const FileName: String): Boolean;
@@ -185,6 +199,21 @@ begin
   Result := I < ServiceStopChecks;
 end;
 
+function DescribeBlockedService: String;
+var
+  ResultCode: Integer;
+  FileName: String;
+begin
+  Result := CustomMessage('ServiceStillRunning');
+  ResultCode := RunHidden(ExpandConstant('{sys}\sc.exe'), 'stop {#ServiceName}');
+  if (ResultCode <> ServiceNotRunning) and (ResultCode <> ServiceNotFound) then
+    Exit;
+  FileName := ExpandConstant('{app}\{#ServiceExe}');
+  if not IsInUse(FileName) and (PreviousFolder <> '') then
+    FileName := PreviousFolder + '\{#ServiceExe}';
+  Result := FmtMessage(CustomMessage('ServiceFileInUse'), [FileName]);
+end;
+
 procedure CloseApplication;
 begin
   RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#AppExe}');
@@ -206,9 +235,7 @@ begin
     Exit;
   RunHidden(Sc, 'description {#ServiceName} "' + CustomMessage('ServiceDescription') + '"');
   RunHidden(Sc, 'failure {#ServiceName} reset= 86400 actions= restart/60000/restart/60000/restart/300000');
-  Result := RunHidden(Sc, 'start {#ServiceName}');
-  if Result = ServiceAlreadyRunning then
-    Result := 0;
+  Result := StartService;
 end;
 
 function InitializeSetup: Boolean;
@@ -241,9 +268,9 @@ begin
     Result := PrepareDataFolder(ExpandConstant('{commonappdata}\{#DataFolder}'));
   end
   else
-    Result := CustomMessage('ServiceStillRunning');
-  if (Result <> '') and ServiceExists then
-    RunHidden(ExpandConstant('{sys}\sc.exe'), 'start {#ServiceName}');
+    Result := DescribeBlockedService;
+  if (Result <> '') and IsServiceStopped then
+    StartService;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -263,6 +290,12 @@ begin
   else
     LaunchParams := '--tray';
   ExecAsOriginalUser(ExpandConstant('{app}\{#AppExe}'), LaunchParams, '', SW_SHOWNORMAL, ewNoWait, ResultCode);
+end;
+
+procedure DeinitializeSetup;
+begin
+  if IsServiceStopped then
+    StartService;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

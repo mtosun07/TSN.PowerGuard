@@ -93,7 +93,7 @@ A backup device or internet link is only useful during a power cut if it keeps w
 - Guided 3-step first-run setup wizard with live **Try now** checks.
 - Manager window with six tabs (**Home**, **My Devices**, **My Networks**, **History**, **Settings** with collapsible **Advanced**, and **About** with versions, license, terms, privacy and a GitHub Releases update checker with signature verification).
 - A notice in the notification area when a new version is published, checked at every start of the application (default), once a week, or never (`UpdateCheck`). It is shown to administrators only; nothing is downloaded until the update is installed from the **About** tab.
-- Event log with a fixed ID for every event type (`PG1001`–`PG2203`), test mode, lossless 1.0 settings migration (`config.v1.bak.json`), and instant configuration reloads.
+- Event log with a fixed ID for every event type (`PG1001`–`PG2304`), test mode, lossless 1.0 settings migration (`config.v1.bak.json`), and instant configuration reloads.
 - Multilingual user interface (English and Turkish included). The language follows the system language when a language file exists for it, otherwise English.
 - Written in C# for .NET Framework 4.8 (WPF) with Windows Native Wifi, IP Helper, SetupAPI, and Radio Management APIs: no third-party runtime libraries. Network traffic is limited to the local network (pings, Wi-Fi scans, address sweeps and device name lookups), configured external IP address probes while the internet watcher is enabled, and HTTPS requests to GitHub Releases for the update check (automatic as set in `UpdateCheck`, or when **Check for updates** is clicked); see [Privacy](#privacy).
 
@@ -129,7 +129,7 @@ The setup:
 - starts the application in the notification area at every sign-in,
 - adds a **TSN PowerGuard** shortcut to the Start menu and, if selected, to the desktop.
 
-On first start, the default gateway is pre-populated and the 3-step setup wizard helps select mains-powered devices and internet networks without typing. Version 1.0 `config.json` files are backed up to `config.v1.bak.json` and migrated without data loss. Running a newer setup updates the program files and keeps existing settings.
+On first start, the default gateway is pre-populated and the 3-step setup wizard helps select mains-powered devices and internet networks without typing. Version 1.0 `config.json` files are backed up to `config.v1.bak.json` and migrated without data loss. Running a newer setup updates the program files and keeps existing settings. The setup stops the service and closes the application while it replaces the files; afterwards the service runs again, also if the setup was cancelled or failed, and starts the application in the active sessions of the other signed-in users in which it was running.
 
 ## First steps
 
@@ -303,6 +303,10 @@ The description is written in the language selected at that moment, so the file 
 | PG2201 | Settings from version 1.0 backed up and migrated to version 2.0 |
 | PG2202 | The settings file could not be read when the service started; the computer is not protected, and the file is tried again every 5 seconds |
 | PG2203 | The settings file was read after all; protection continues with the saved settings |
+| PG2301 | The channel to the application could not be opened, for example because another program uses its name; warnings cannot be shown until it opens, but the computer is still shut down in an outage |
+| PG2302 | The channel to the application is open again |
+| PG2303 | More requests from users who are not administrators were refused; the count covers one minute |
+| PG2304 | Events were lost because the event log could not be written for a long time |
 
 ## Files
 
@@ -317,6 +321,7 @@ The description is written in the language selected at that moment, so the file 
 | `%ProgramData%\TSN.PowerGuard\log.txt`, `log.old.txt` | Event log (local time, `yyyy-MM-dd HH:mm:ss`) |
 | `%ProgramData%\TSN.PowerGuard\devices.json` | Learned device identities (hardware address and current IP address), written only by the service |
 | `%ProgramData%\TSN.PowerGuard\state.json` | Active pauses (and whether a pause ends when power returns), temporary woken adapter state, and wired metric override state |
+| `%ProgramData%\TSN.PowerGuard\sessions.json` | While the service is stopped: the Windows sessions in which the application was running, so that it can be started there again after an update |
 | `%LOCALAPPDATA%\TSN.PowerGuard\update.json` | Per user: the time of the last automatic update check and the last announced version |
 
 The data folder can be read by every user and written only by the system and by administrators. The setup creates it with these permissions and restores them at every update; a folder at that place that does not belong to an administrator, or that is a link to another place, is renamed and not used. The application talks to the service over a local named pipe that cannot be reached from the network; who may do what is described under [Security model](#security-model).
@@ -355,6 +360,10 @@ The application and the service talk over a named pipe. Its access list gives fu
 
 Before it connects, the application checks who owns the pipe: it connects only if the owner is the system account, the Administrators group or the user running the application. A pipe that another standard user created under the same name, for example while the service was stopped, is not used.
 
+The service checks the owner in the same way when it opens the pipe, and keeps the name in use for as long as it runs. If it cannot open the pipe, it logs this (`PG2301`) and tries again every second. Until the pipe is open, no warning can be shown; an outage still shuts the computer down.
+
+To keep a single program from slowing the service down for everyone, each Windows session may have at most 8 connections (64 in total) and may send 256 messages at once and 10 per second after that. A connection that exceeds a limit, sends nothing within 10 seconds or leaves more than 1 MB unread is closed. The application itself needs one connection.
+
 ### Who may do what
 
 The service decides from the Windows account of each connection. An account in the **Administrators** group counts as an administrator also when the application runs without elevation (User Account Control).
@@ -368,7 +377,7 @@ The service decides from the Windows account of each connection. An account in t
 | Pause outside a warning (power watcher, internet watcher or both) | Yes | No |
 | Confirm a device whose hardware has changed (**This is the right device**) | Yes | No |
 
-A refused request is logged as `PG2011` with the Windows session number. For other users, the manager window shows a notice, hides **Save**, the setup wizard, the buttons that open the data folder and the update check, and offers pausing only to resume.
+A refused request is logged as `PG2011` with the Windows session number; further ones from the same session are logged as one count per minute (`PG2303`). For other users, the manager window shows a notice, hides **Save**, the setup wizard, the buttons that open the data folder and the update check, and offers pausing only to resume.
 
 Warnings can be answered by everyone on purpose: the person at the computer must be able to stop a shutdown that is a false alarm, or to shut down at once.
 
@@ -403,7 +412,7 @@ In PowerShell:
 ```powershell
 git clone https://github.com/mtosun07/TSN.PowerGuard.git
 cd TSN.PowerGuard
-git checkout v2.4.3
+git checkout v2.5.0
 dotnet build TSN.PowerGuard.sln -c Release
 dotnet test TSN.PowerGuard.sln -c Release --no-build
 & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\TSN.PowerGuard.iss
@@ -418,7 +427,7 @@ Run the setup file as described under [Installation](#installation). It replaces
 
 ### Verifying a release build
 
-From version 2.2.0, the setup file of a release is built by the `Release` workflow on a GitHub-hosted runner when the version tag is pushed. The workflow runs the tests and records a signed [build provenance attestation](https://docs.github.com/en/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds) for the setup file. With the [GitHub CLI](https://cli.github.com/) (signed in with any GitHub account, `gh auth login`):
+From version 2.2.0, the setup file of a release is built by the `Release` workflow on a GitHub-hosted runner when the version tag is pushed. The workflow runs the tests, builds the setup file in a separate job that runs no tests and uses no third-party packages, and records in a third job a signed [build provenance attestation](https://docs.github.com/en/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds) for the setup file. With the [GitHub CLI](https://cli.github.com/) (signed in with any GitHub account, `gh auth login`):
 
 ```powershell
 gh attestation verify .\TSN.PowerGuard-2.2.0-Setup.exe --repo mtosun07/TSN.PowerGuard --signer-workflow mtosun07/TSN.PowerGuard/.github/workflows/release.yml
@@ -440,6 +449,7 @@ For development, the service can be run in a console window with `TSN.PowerGuard
 
 ## Limitations
 
+- **Trust in the local network:** a device that is watched only by its network replies counts as without power when the replies do not arrive, whatever the reason. Someone with access to the local network could therefore cause a false alarm, and a shutdown if nobody answers the warning. A second kind of evidence makes this harder: enable **Check Wi-Fi broadcast** for a device with its own Wi-Fi, or watch a device that is directly connected by cable. Use PowerGuard only on a network whose users are trusted.
 - **Windows 7 and 8.1:** the program uses only interfaces that exist since Windows 7, but it has not been run on Windows 7 or Windows 8.1. Compatibility with these systems rests on code review.
 - **Signed-out sessions:** if no user is signed in, the warning window cannot be shown; the shutdown still happens.
 - **Locked screen:** if the screen is locked, the window stays behind the lock screen; the beeps can still be heard.

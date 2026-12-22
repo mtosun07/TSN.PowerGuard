@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TSN.PowerGuard.Monitoring;
 
@@ -67,6 +68,20 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 Assert.AreEqual("AA:BB:CC:DD:EE:FF", device.HardwareAddresses[0].Address);
                 File.WriteAllText(path, "{\"Devices\":[{\"Id\":");
                 Assert.AreEqual(0, store.LoadLearnedDevices().Count);
+            }
+        }
+        [TestMethod]
+        public void TakeApplicationSessions_SavedBeforeTheServiceStopped_ReturnsThemOnceAndNotAfterAReboot()
+        {
+            using (var folder = new TemporaryFolder())
+            {
+                var path = folder.Combine("sessions.json");
+                ApplicationSessionsFile.Save(path, new[] { 1, 3 }, _bootTime);
+                CollectionAssert.AreEqual(new[] { 1, 3 }, ApplicationSessionsFile.Take(path, _bootTime.AddSeconds(2)).ToArray());
+                Assert.AreEqual(0, ApplicationSessionsFile.Take(path, _bootTime).Count);
+                ApplicationSessionsFile.Save(path, new[] { 1 }, _bootTime);
+                Assert.AreEqual(0, ApplicationSessionsFile.Take(path, _bootTime.AddMinutes(8)).Count);
+                Assert.IsFalse(File.Exists(path));
             }
         }
         [TestMethod]
