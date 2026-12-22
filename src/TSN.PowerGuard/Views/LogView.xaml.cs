@@ -111,6 +111,7 @@ namespace TSN.PowerGuard.Views
                 case EventIds.ShutdownRetried:
                 case EventIds.PowerWatcherError:
                 case EventIds.SettingsUnreadable:
+                case EventIds.SettingsSaveFailed:
                 case EventIds.ChannelBlocked:
                 case EventIds.UpsLimitReached:
                     return "\u2716";

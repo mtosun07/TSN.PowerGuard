@@ -7,6 +7,13 @@ All notable changes to this project are documented in this file. The format foll
 ### Changed
 
 - The **Donate** button opens the GitHub Sponsors page directly instead of the README section.
+- A failed update check or installation is explained by a translated message for its cause instead of the error text of Windows. **Copy details** includes the type and code of the last update error.
+- A failure to save the settings is shown without the error text of Windows, which is now written to the event log (`PG2204`).
+- The choice for watching any transmitter of a Wi-Fi name is no longer marked as recommended.
+
+### Fixed
+
+- An update check that received no answer in time left "Checking GitHub Releases..." on the screen.
 
 ## [2.5.0] - 2026-12-22
 

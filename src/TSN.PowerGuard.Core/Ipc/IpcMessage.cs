@@ -166,9 +166,8 @@ namespace TSN.PowerGuard.Ipc
         /// <exception cref="ArgumentNullException"><paramref name="validation"/> is <see langword="null"/>.</exception>
         public static IpcMessage SaveResult(SettingsValidation validation) => validation == null ? throw new ArgumentNullException(nameof(validation)) : Create(IpcMessageTypes.SaveResult, new KeyValuePair<string, JsonValue>(_savedKey, JsonValue.FromBoolean(validation.IsValid)), new KeyValuePair<string, JsonValue>(_errorsKey, ToJson(validation.Errors)), new KeyValuePair<string, JsonValue>(_notesKey, ToJson(validation.Notes)));
         /// <summary>Creates the message that reports that valid settings could not be written.</summary>
-        /// <param name="reason">The reason, as reported by the system.</param>
         /// <returns>The message.</returns>
-        public static IpcMessage SaveFailed(string reason) => Create(IpcMessageTypes.SaveResult, new KeyValuePair<string, JsonValue>(_savedKey, JsonValue.FromBoolean(false)), new KeyValuePair<string, JsonValue>(_errorsKey, ToJson(new[] { new LocalizedText(_saveFailedKey, reason ?? string.Empty) })), new KeyValuePair<string, JsonValue>(_notesKey, ToJson(Array.Empty<LocalizedText>())));
+        public static IpcMessage SaveFailed() => Create(IpcMessageTypes.SaveResult, new KeyValuePair<string, JsonValue>(_savedKey, JsonValue.FromBoolean(false)), new KeyValuePair<string, JsonValue>(_errorsKey, ToJson(new[] { new LocalizedText(_saveFailedKey) })), new KeyValuePair<string, JsonValue>(_notesKey, ToJson(Array.Empty<LocalizedText>())));
         /// <summary>Creates the message that tells the application that it uses another version of the protocol.</summary>
         /// <returns>The message.</returns>
         public static IpcMessage Incompatible() => Create(IpcMessageTypes.Incompatible);

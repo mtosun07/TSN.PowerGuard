@@ -111,7 +111,8 @@ namespace TSN.PowerGuard.Service
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
-                    channel.Send(IpcMessage.SaveFailed(ex.Message));
+                    _log.Write(EventIds.SettingsSaveFailed, ex.GetType().Name + ": " + ex.Message);
+                    channel.Send(IpcMessage.SaveFailed());
                     return;
                 }
             channel.Send(IpcMessage.SaveResult(validation));

@@ -3,7 +3,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Net.Http;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -52,6 +51,7 @@ namespace TSN.PowerGuard.Views
         private CancellationTokenSource _updateCancellation;
         private ReleaseAssetInfo _pendingRelease;
         private VerifiedSetup _verifiedSetup;
+        private string _lastUpdateFailure;
 
 
 
@@ -79,6 +79,34 @@ namespace TSN.PowerGuard.Views
             _updateStatusText.Foreground = (Brush)FindResource(brushKey);
             _updateStatusText.Visibility = Visibility.Visible;
         }
+        private void ShowUpdateFailure(Exception exception)
+        {
+            _lastUpdateFailure = UpdateFailure.Describe(exception);
+            var translator = _session.Translator;
+            var key = "settings.updateError.other";
+            switch (UpdateFailure.Classify(exception))
+            {
+                case UpdateFailureKind.Connection:
+                    key = "settings.updateError.connection";
+                    break;
+                case UpdateFailureKind.Server:
+                    key = "settings.updateError.server";
+                    break;
+                case UpdateFailureKind.File:
+                    key = "settings.updateError.file";
+                    break;
+                case UpdateFailureKind.ApprovalDeclined:
+                    key = "settings.updateError.declined";
+                    break;
+                case UpdateFailureKind.SetupNotStarted:
+                    key = "settings.updateError.notStarted";
+                    break;
+                case UpdateFailureKind.TimedOut:
+                    key = "settings.updateTimedOut";
+                    break;
+            }
+            ShowUpdateStatus("✖ " + translator[key], _alarmBrush);
+        }
         private void ShowCopyStatus(string text, string brushKey)
         {
             _copyStatusText.Text = text;
@@ -93,6 +121,8 @@ namespace TSN.PowerGuard.Views
             builder.AppendLine("Windows: " + GetWindowsVersion() + (Environment.Is64BitOperatingSystem ? ", 64-bit" : ", 32-bit"));
             builder.AppendLine(".NET Framework release: " + GetRegistryValue(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release"));
             builder.Append("Language: " + _session.Translator.LanguageCode);
+            if (_lastUpdateFailure != null)
+                builder.AppendLine().Append("Last update error: " + _lastUpdateFailure);
             return builder.ToString();
         }
         private void OnLinkNavigate(object sender, RequestNavigateEventArgs e)
@@ -177,12 +207,12 @@ namespace TSN.PowerGuard.Views
                     UpdateInstallButtonAvailability();
                 }
             }
-            catch (HttpRequestException ex)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                ShowUpdateStatus("✖ " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
             }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (UpdateFailure.IsReportable(ex))
             {
+                ShowUpdateFailure(ex);
             }
             finally
             {
@@ -226,28 +256,12 @@ namespace TSN.PowerGuard.Views
                     ShowUpdateStatus("✓ " + translator["settings.updateVerified"], _normalBrush);
                 }
             }
-            catch (TimeoutException)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                ShowUpdateStatus("✖ " + translator["settings.updateTimedOut"], _alarmBrush);
             }
-            catch (UnauthorizedAccessException ex)
+            catch (Exception ex) when (UpdateFailure.IsReportable(ex))
             {
-                ShowUpdateStatus("✖ " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
-            }
-            catch (HttpRequestException ex)
-            {
-                ShowUpdateStatus("✖ " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
-            }
-            catch (IOException ex)
-            {
-                ShowUpdateStatus("✖ " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
-            }
-            catch (Win32Exception ex)
-            {
-                ShowUpdateStatus("✖ " + translator.Format("settings.updateCheckFailed", ex.Message), _alarmBrush);
-            }
-            catch (OperationCanceledException)
-            {
+                ShowUpdateFailure(ex);
             }
             finally
             {

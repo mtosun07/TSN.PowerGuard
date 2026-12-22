@@ -303,6 +303,7 @@ The description is written in the language selected at that moment, so the file 
 | PG2201 | Settings from version 1.0 backed up and migrated to version 2.0 |
 | PG2202 | The settings file could not be read when the service started; the computer is not protected, and the file is tried again every 5 seconds |
 | PG2203 | The settings file was read after all; protection continues with the saved settings |
+| PG2204 | The settings could not be saved; the previous settings stay in effect |
 | PG2301 | The channel to the application could not be opened, for example because another program uses its name; warnings cannot be shown until it opens, but the computer is still shut down in an outage |
 | PG2302 | The channel to the application is open again |
 | PG2303 | More requests from users who are not administrators were refused; the count covers one minute |
