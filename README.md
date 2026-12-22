@@ -461,6 +461,10 @@ The program makes these connections:
 - **Internet check:** when on, pings to `1.1.1.1` (Cloudflare), `8.8.8.8` (Google) and `9.9.9.9` (Quad9), changeable in Settings. These servers see the public IP address of the connection; no other user information is sent.
 - **Updates:** the application of an administrator asks GitHub for the latest release on its own, at every start of the application (default) or once a week, as set in **Check for a new version** (`UpdateCheck`); with the setting off, GitHub is contacted only when **Check for updates** is clicked. The time of the last automatic check and the last announced version are kept per user in `%LOCALAPPDATA%\TSN.PowerGuard\update.json`. The setup file and its signature file are downloaded from GitHub's servers only when the download button is clicked. GitHub sees the public IP address of the connection, the program name and the version; GitHub's own privacy terms apply. The links in the **About** tab open in the web browser.
 
+## Support the project
+
+TSN PowerGuard is free. A donation is voluntary and unlocks no additional features. Donations can be made on [GitHub Sponsors](https://github.com/sponsors/mtosun07). The **Donate** button in the **About** tab opens this section.
+
 ## License
 
 [MIT](LICENSE). Copyright (c) 2026 Mustafa Tosun ([www.mustafatosun.net](https://www.mustafatosun.net)).

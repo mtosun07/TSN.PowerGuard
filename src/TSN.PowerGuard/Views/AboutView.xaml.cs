@@ -109,6 +109,7 @@ namespace TSN.PowerGuard.Views
         private void OnUpdateTermsChanged(object sender, RoutedEventArgs e) => UpdateInstallButtonAvailability();
         private void OnLicenseClick(object sender, RoutedEventArgs e) => OpenInstalledOrOnline("LICENSE.txt", "LICENSE");
         private void OnIssuesClick(object sender, RoutedEventArgs e) => Open(_repositoryAddress + "/issues");
+        private void OnDonateClick(object sender, RoutedEventArgs e) => Open(_repositoryAddress + "#support-the-project");
         private void OnOpenDataFolderClick(object sender, RoutedEventArgs e)
         {
             try

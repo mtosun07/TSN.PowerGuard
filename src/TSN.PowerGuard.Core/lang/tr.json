@@ -137,6 +137,7 @@
   "about.termsBtn": "Kullanım koşulları",
   "about.licenseBtn": "Lisans metni",
   "about.issuesBtn": "Sorun bildir",
+  "about.donateBtn": "Bağış yap",
   "about.privacyTitle": "Gizlilik",
   "about.privacyText": "Geliştiriciye hiçbir veri gönderilmez. Yerel ağdaki cihazların adı, IP ve MAC adresi ile çevredeki Wi-Fi ağlarının adı ve sinyal gücü okunur; gerekli olanlar, ayarlar ve günlükler yalnızca bu bilgisayarda saklanır. Adresi değişen bir cihazı bulmak için en çok 254 yerel adrese birer kez ping atılır; 10 saniyeden sonra yeni ping başlatılmaz. İnternet yalnızca bağlantıyı denetlemek (1.1.1.1 gibi adreslere ping) ve yeni sürüme bakmak (ayara göre her açılışta, haftada bir ya da yalnızca istendiğinde; GitHub) için kullanılır; bu sunucular genel IP adresini görür. Son denetimin zamanı ve son bildirilen sürüm, kullanıcı profilinde küçük bir dosyada tutulur.",
   "about.privacyDetails": "Ayrıntılar",

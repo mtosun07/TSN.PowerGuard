@@ -38,7 +38,28 @@
                     <WrapPanel Margin="0,10,0,0">
                         <Button Content="{l:Text about.termsBtn}" Click="OnTermsClick" Margin="0,4,8,0" />
                         <Button Content="{l:Text about.licenseBtn}" Click="OnLicenseClick" Margin="0,4,8,0" />
-                        <Button Content="{l:Text about.issuesBtn}" Click="OnIssuesClick" Margin="0,4,0,0" />
+                        <Button Content="{l:Text about.issuesBtn}" Click="OnIssuesClick" Margin="0,4,8,0" />
+                        <Button Content="{l:Text about.donateBtn}" Click="OnDonateClick" Margin="0,4,0,0">
+                            <Button.ContentTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="M8,14 C3.6,10.9 1,8.4 1,5.4 C1,3.2 2.6,1.7 4.6,1.7 C6,1.7 7.3,2.5 8,3.8 C8.7,2.5 10,1.7 11.4,1.7 C13.4,1.7 15,3.2 15,5.4 C15,8.4 12.4,10.9 8,14 Z" Width="14" Height="13" Stretch="Uniform" Stroke="{StaticResource DonateBrush}" StrokeThickness="1.5" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,1,7,0">
+                                            <Path.Style>
+                                                <Style TargetType="Path">
+                                                    <Setter Property="Fill" Value="Transparent" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}" Value="True">
+                                                            <Setter Property="Fill" Value="{StaticResource DonateBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Path.Style>
+                                        </Path>
+                                        <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </Button.ContentTemplate>
+                        </Button>
                     </WrapPanel>
                 </StackPanel>
             </Border>

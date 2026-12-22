@@ -137,6 +137,7 @@
   "about.termsBtn": "Terms of use",
   "about.licenseBtn": "License text",
   "about.issuesBtn": "Report a problem",
+  "about.donateBtn": "Donate",
   "about.privacyTitle": "Privacy",
   "about.privacyText": "No data is sent to the developer. The names, IP and MAC addresses of devices on the local network and the names and signal strength of the Wi-Fi networks in range are read; what is needed is kept, with settings and logs, only on this computer. To find a device whose address has changed, up to 254 local addresses are pinged once; no new ping is started after 10 seconds. The internet is used only to check the connection (pings to addresses such as 1.1.1.1) and to look for a new version (on GitHub, at every start, once a week or only when requested, as set); those servers see the public IP address. The time of the last check and the last announced version are kept in a small file in the user profile.",
   "about.privacyDetails": "Details",

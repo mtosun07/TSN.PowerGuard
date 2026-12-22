@@ -16,6 +16,7 @@
     <SolidColorBrush x:Key="NormalBrush" Color="#2E7D32" />
     <SolidColorBrush x:Key="AttentionBrush" Color="#B26A00" />
     <SolidColorBrush x:Key="AlertBrush" Color="#8C1414" />
+    <SolidColorBrush x:Key="DonateBrush" Color="#BF3989" />
 
     <Style x:Key="WindowStyle" TargetType="Window">
         <Setter Property="Background" Value="{StaticResource WindowBrush}" />
