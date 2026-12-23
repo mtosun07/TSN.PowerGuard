@@ -64,7 +64,7 @@ After "I will shut down myself", a small window stays in the corner of the scree
 The network devices that the computer connects through (such as the modem/router, a repeater or access point, or a wired camera) are plugged into mains power, **not** into the UPS. When the power goes out, these devices switch off while the computer keeps running on the UPS.
 
 ```mermaid
-flowchart LR
+flowchart TD
     M([Mains power]) --> D["Modem, repeater, camera"]
     M --> U[UPS]
     U --> C["Computer with PowerGuard"]
