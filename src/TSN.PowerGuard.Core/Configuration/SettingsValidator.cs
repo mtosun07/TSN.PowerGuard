@@ -2,6 +2,9 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using TSN.PowerGuard.Ipc;
 using TSN.PowerGuard.Localization;
 
 namespace TSN.PowerGuard.Configuration
@@ -15,13 +18,23 @@ namespace TSN.PowerGuard.Configuration
         internal const int WakeSeconds = 15;
         /// <summary>The seconds allowed for Windows to finish shutting down. Used only to check that the timings fit within the UPS runtime.</summary>
         internal const int ShutdownSeconds = 60;
+        /// <summary>The bytes of a message to the application that remain for everything except the settings.</summary>
+        private const int _messageReserve = 1024;
+        private const int _firstMulticastByte = 224;
 
 
 
+        /// <summary>Reads the address of another host. Windows also accepts short forms such as <c>192.168.1</c>, which it completes to <c>192.168.0.1</c>, so an IPv4 address must be written in full; an address that means this computer or many hosts says nothing about a device.</summary>
         private static bool TryParseAddress(string address, out IPAddress parsed)
         {
             parsed = null;
-            return !string.IsNullOrWhiteSpace(address) && IPAddress.TryParse(address.Trim(), out parsed);
+            var text = address?.Trim();
+            if (string.IsNullOrEmpty(text) || !IPAddress.TryParse(text, out var value) || IPAddress.IsLoopback(value))
+                return false;
+            var isHost = value.AddressFamily == AddressFamily.InterNetwork ? string.Equals(value.ToString(), text, StringComparison.Ordinal) && value.GetAddressBytes()[0] > 0 && value.GetAddressBytes()[0] < _firstMulticastByte : !value.Equals(IPAddress.IPv6Any) && !value.IsIPv6Multicast && !value.IsIPv4MappedToIPv6;
+            if (isHost)
+                parsed = value;
+            return isHost;
         }
         private static bool HasValidParent(PowerDevice device, Dictionary<string, PowerDevice> byId)
         {
@@ -51,9 +64,9 @@ namespace TSN.PowerGuard.Configuration
         }
         private static int CountIndependentEnabledDevices(IReadOnlyList<PowerDevice> devices, Dictionary<string, PowerDevice> byId) => devices.Count(x => x.IsMonitored && IsIndependentEnabled(x, byId));
 
-        /// <summary>Determines whether a text is an IP address that can be pinged.</summary>
+        /// <summary>Determines whether a text is the full IP address of a single other host.</summary>
         /// <param name="address">The text to check.</param>
-        /// <returns><see langword="true"/> if <paramref name="address"/> is an IPv4 or IPv6 address; otherwise <see langword="false"/>.</returns>
+        /// <returns><see langword="true"/> if <paramref name="address"/> is an IPv4 address with four parts or an IPv6 address, and does not stand for this computer or for several hosts; otherwise <see langword="false"/>.</returns>
         public static bool IsValidAddress(string address) => TryParseAddress(address, out _);
         /// <summary>Normalizes a 6-byte BSSID MAC address into uppercase colon-separated form.</summary>
         /// <param name="bssid">The BSSID text.</param>
@@ -148,6 +161,8 @@ namespace TSN.PowerGuard.Configuration
                 errors.Add(new LocalizedText("validation.noProbeAddress"));
             if (settings.ForceShutdownAtUpsLimit && settings.UpsLimitMarginSeconds >= settings.UpsRuntimeSeconds)
                 errors.Add(new LocalizedText("validation.upsLimitMargin", settings.UpsLimitMarginSeconds, settings.UpsRuntimeSeconds));
+            if (Encoding.UTF8.GetByteCount(settings.ToJson().ToString()) > IpcFraming.MaximumLength - _messageReserve)
+                errors.Add(new LocalizedText("validation.tooLarge"));
             if (errors.Count > 0)
                 return new SettingsValidation(errors, notes);
             if (settings.PowerWatcherEnabled && CountIndependentEnabledDevices(settings.Devices, byId) == 1)

@@ -2,6 +2,67 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-12-23
+
+### Security
+
+- **Data folder:** during an update, another user could create a folder at the place of the data folder in the moment in which its name was free, and the service was then started with that folder. The setup now prepares the new folder under another name and exchanges the two in a single file system transaction. If a folder of another user stays there, the service is not started.
+- **Data folder:** the service checks the owner, the permissions and the kind of the folder before it reads or writes it, and creates a missing folder with its final permissions. A folder that fails the check is not used (`PG2207`).
+- **Local channel:** a name with half of a two-part character, which even a device name found on the network could contain, could close the application or keep every application from connecting. Such characters are now transferred safely.
+- **Local channel:** several connections are accepted at the same time, and the application waits for a free one, so that a program that connects again and again can hardly keep others out.
+
+### Added
+
+- **Nothing to check:** no outage is reported any more only because no device can be checked. This applies when Windows does not allow Wi-Fi scanning and all devices are watched by their Wi-Fi broadcasts, and when the computer is on another network while the home network is still on the air. The new state is shown and logged once (`PG2015`); protection stays active, and an outage that was already measured goes on.
+- The settings file is written again from the copy of the service when it is missing (`PG2206`). To reset the settings, both files have to be deleted.
+- A message when a change made on **Home** could not be saved, and when the connection to the service is lost before it confirms a change.
+
+### Changed
+
+- The IP address of a device or of an external check must be written in full and belong to a single other host. `192.168.1` was accepted and used as `192.168.0.1`; `127.0.0.1` always answered.
+- A number outside its range or a text that is not a number is reported when the settings are saved, instead of being ignored or changed.
+- Settings that are too long for the channel to the application are refused; they were saved, but no application could show them.
+- The shutdown at the UPS limit is counted from the start of the outage also after a pause. It was counted from the end of the pause, so the battery could be empty before.
+- If the setup is cancelled, a service that was stopped before is no longer started. An application that the setup closed is opened again.
+
+### Fixed
+
+- The priority of a network adapter that was changed for a backup network could stay changed for good: when the adapter was unplugged, when the service stopped, or when `state.json` could not be read. The original priority is now written to the disk first, kept until it is restored (`PG2111`), and restored to the right adapter also after a restart, when the service stops and when the program is removed.
+- A Wi-Fi backup network was tested before it had assigned an address, and was then skipped.
+- Pausing or saving settings while the internet watcher was switching left the computer on a network that had not been tested.
+- With **Temporarily turn on closed connections**, the watcher could wait up to an hour before it noticed that a connection was on again, and one adapter that could not be opened made it forget the ones it had opened.
+- The shutdown could be skipped if sending the status to the applications failed at that moment.
+- A warning stayed open without effect when the network was turned off during an outage and could not be turned on again for checking.
+- A connection that was turned on for checking and could not be turned off again at once was forgotten and stayed on.
+- The final warning before the UPS limit could be shown some seconds late.
+- After hibernation, the computer could be shut down at once if the watcher ran before Windows reported the wake-up.
+- The settings and the state are on the disk before they replace the previous file, so that a power failure cannot damage them.
+- Settings saved from two applications at the same time could leave the watchers with other values than the file.
+- A pause and the list of open applications were lost when the service was restarted after daylight saving time had begun or ended. During a pause, `state.json` was written again at almost every check.
+- A text for the shutdown message that ends with a backslash no longer turns off closing programs by force.
+- The manager window stayed locked when the service was restarted while settings were being saved.
+- Going back and forward in the setup wizard during a test closed the application.
+- The setup wizard opened from **Settings** with a change that was being saved showed and saved the previous timings. It could also add a device twice after a lost connection.
+- Changes made while a save was running, or on another tab after a save had failed, could be lost without a question. The window now stays open until the answer to a save has arrived.
+- The text of the notification area icon names a problem of the internet connection when the icon shows one.
+- Starting the application while an instance started as administrator was running ended with an error.
+- **Install** could be clicked again while an update was being downloaded or installed.
+- After an update, the application was not started again for a user who was signed in while another user was at the computer.
+- The networks of a device that was removed before saving were added to **My Networks** all the same.
+- The UPS runtime was rounded to whole minutes, and a language whose file was missing was replaced by the automatic choice, whenever any setting was saved.
+- The test in the setup wizard uses the current address of a device.
+- The symbol showed "off" while only the internet watcher was on and working, and the mark of the active network was given by name.
+- On Windows 7, TLS 1.2 is now requested for the update check.
+- An unexpected answer of GitHub to the update check can no longer close the application.
+- Screen readers read the entries of the drop-down lists as they are shown.
+- Devices are found also when the list of hardware addresses grows while it is read, and an IPv6 link-local address is assigned to one adapter only.
+- The last page of the setup named a button in Turkish that is not there.
+- The release workflow can be started by hand on a branch whose name contains a slash.
+
+### Removed
+
+- Texts that no part of the program used any more, and an unused reference to a system library.
+
 ## [2.5.1] - 2026-12-22
 
 ### Security
@@ -212,6 +273,7 @@ First public release.
 - English and Turkish user interface with separate language files.
 - Setup program in English and Turkish for Windows 7 SP1, Windows 8.1, Windows 10 and Windows 11.
 
+[2.6.0]: ../../releases/tag/v2.6.0
 [2.5.1]: ../../releases/tag/v2.5.1
 [2.5.0]: ../../releases/tag/v2.5.0
 [2.4.3]: ../../releases/tag/v2.4.3

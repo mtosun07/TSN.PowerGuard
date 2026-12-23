@@ -79,7 +79,6 @@ namespace TSN.PowerGuard.Tests.Monitoring
         public string Gateway { get; set; }
         public int SweepCount { get; private set; }
         public Action<MonitorHarness> OnSweep { get; set; }
-        public MetricOverrideRecord MetricOverride { get; set; }
         public TimeSpan ClockShift { get; set; }
         public bool WifiSoftwareOn { get; set; }
         public bool WifiHardwareOn { get; set; }
@@ -93,6 +92,8 @@ namespace TSN.PowerGuard.Tests.Monitoring
         public bool DenyScanAccess { get; set; }
         public bool DeferScan { get; set; }
         public bool FailWakeOperations { get; set; }
+        public HashSet<string> FailedAdapters { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public bool HasWifiHardware { get; set; } = true;
         public Action<MonitorHarness> OnScan { get; set; }
         public Action<MonitorHarness> OnWake { get; set; }
         public string ShutdownError { get; set; }
@@ -128,6 +129,12 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 _nextTick = _elapsed + _monitor.Tick();
             }
             _elapsed = end;
+        }
+        /// <summary>Lets time pass without a step, as while the computer sleeps, and then performs the step that was due.</summary>
+        public void Sleep(double seconds)
+        {
+            _elapsed += TimeSpan.FromSeconds(seconds);
+            Signal();
         }
         public void Pause(TimeSpan duration)
         {
@@ -216,19 +223,13 @@ namespace TSN.PowerGuard.Tests.Monitoring
             return !string.IsNullOrEmpty(profile) && WifiAdapterEnabled && WifiSoftwareOn && WifiHardwareOn;
         }
         public string GetProfileSsid(string profile) => !string.IsNullOrEmpty(profile) && _profileSsids.TryGetValue(profile, out var ssid) ? ssid : profile ?? string.Empty;
-        public bool TryApplyLowMetric(string adapterId, out MetricOverrideRecord previousState)
+        public bool TryReadMetric(string adapterId, out MetricOverrideRecord record)
         {
-            _adapterCalls.Add("MetricLow:" + adapterId);
-            previousState = new MetricOverrideRecord(adapterId, 7, true, 25);
-            MetricOverride = previousState;
-            return EthernetEnabled;
+            record = null;
+            return false;
         }
-        public bool TryRestoreMetric(MetricOverrideRecord state)
-        {
-            _adapterCalls.Add("MetricRestore:" + (state?.AdapterId ?? string.Empty));
-            MetricOverride = null;
-            return state != null;
-        }
+        public bool TryApplyLowMetric(string adapterId) => false;
+        public bool TryRestoreMetric(MetricOverrideRecord record) => false;
         public IReadOnlyList<ArpNeighborInfo> GetLanNeighbors() => _macByIp.Select(x => new ArpNeighborInfo(x.Key, x.Value, FindAdapter(x.Key))).ToArray();
         public string GetGatewayAddress(string adapterId) => Gateway;
         public IReadOnlyList<LearnedDevice> LoadLearnedDevices() => Learned;
@@ -264,11 +265,11 @@ namespace TSN.PowerGuard.Tests.Monitoring
         {
             new PhysicalAdapterInfo(WifiAdapterId, "Wi-Fi", PhysicalAdapterKind.Wifi, WifiAdapterEnabled, WifiConnected),
             new PhysicalAdapterInfo(EthernetAdapterId, "Ethernet", PhysicalAdapterKind.Ethernet, EthernetEnabled, EthernetMediaConnected)
-        };
+        }.Where(x => HasWifiHardware || x.Kind != PhysicalAdapterKind.Wifi).ToArray();
         public bool SetAdapterEnabled(string adapterId, bool enabled)
         {
             _adapterCalls.Add((enabled ? "Enable:" : "Disable:") + adapterId);
-            if (FailWakeOperations)
+            if (FailWakeOperations || FailedAdapters.Contains(adapterId))
                 return false;
             if (string.Equals(adapterId, EthernetAdapterId, StringComparison.OrdinalIgnoreCase))
             {

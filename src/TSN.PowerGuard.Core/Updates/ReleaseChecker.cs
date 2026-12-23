@@ -99,6 +99,8 @@ namespace TSN.PowerGuard.Updates
                 var downloadText = asset[_downloadUrlKey]?.ToText();
                 if (string.IsNullOrWhiteSpace(assetName) || !assetName.EndsWith(_setupSuffix, StringComparison.OrdinalIgnoreCase) || !TryCreateHttpsUri(downloadText, out var downloadUri))
                     continue;
+                if (assetName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                    return false;
                 var signatureUri = FindSignatureUri(assets, assetName);
                 if (signatureUri == null)
                     return false;

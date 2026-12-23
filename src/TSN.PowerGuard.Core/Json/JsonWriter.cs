@@ -21,10 +21,13 @@ namespace TSN.PowerGuard.Json
             for (var i = 0; i < level; i++)
                 builder.Append(_indent);
         }
+        /// <summary>Writes a string. Half of a surrogate pair cannot be encoded as UTF-8, so it is written as an escape sequence.</summary>
         private static void WriteString(StringBuilder builder, string text)
         {
             builder.Append('"');
-            foreach (var character in text)
+            for (var i = 0; i < text.Length; i++)
+            {
+                var character = text[i];
                 switch (character)
                 {
                     case '"':
@@ -49,12 +52,15 @@ namespace TSN.PowerGuard.Json
                         builder.Append("\\t");
                         break;
                     default:
-                        if (character < ' ')
+                        if (char.IsHighSurrogate(character) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+                            builder.Append(character).Append(text[++i]);
+                        else if (character < ' ' || char.IsSurrogate(character))
                             builder.Append("\\u").Append(((int)character).ToString("x4", CultureInfo.InvariantCulture));
                         else
                             builder.Append(character);
                         break;
                 }
+            }
             builder.Append('"');
         }
         private static void WriteValue(StringBuilder builder, JsonValue value, bool indented, int level)

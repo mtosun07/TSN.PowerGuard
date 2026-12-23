@@ -5,6 +5,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using TSN.PowerGuard.Updates;
@@ -31,7 +32,9 @@ namespace TSN.PowerGuard
         private static readonly Uri _latestReleaseEndpoint = new Uri("https://api.github.com/repos/mtosun07/TSN.PowerGuard/releases/latest");
         private static readonly TimeSpan _requestTimeout = TimeSpan.FromSeconds(15);
         private static readonly TimeSpan _downloadTimeout = TimeSpan.FromMinutes(3);
+        private static readonly Version _firstVersionWithTls12 = new Version(6, 2);
 
+        private const string _frameworkProtocolsSwitch = "Switch.System.Net.DontEnableSystemDefaultTlsVersions";
         private const string _userAgentProduct = "TSN.PowerGuard";
         private const string _acceptHeader = "application/vnd.github+json";
         private const string _downloadFolderName = "TSN.PowerGuard.Update";
@@ -59,9 +62,15 @@ namespace TSN.PowerGuard
             }
         }
 
+        /// <summary>Lets the .NET Framework choose the TLS versions on Windows 7, which supports TLS 1.2 but does not offer it by default; GitHub accepts nothing older. Later versions of Windows choose themselves. It must be called before the first connection is made.</summary>
+        public static void PrepareConnections()
+        {
+            if (Environment.OSVersion.Version < _firstVersionWithTls12)
+                AppContext.SetSwitch(_frameworkProtocolsSwitch, true);
+        }
         public async Task<UpdateCheckResult> CheckForUpdatesAsync(CancellationToken cancellationToken)
         {
-            var json = await _client.GetStringAsync(_latestReleaseEndpoint).ConfigureAwait(false);
+            var json = Encoding.UTF8.GetString(await _client.GetByteArrayAsync(_latestReleaseEndpoint).ConfigureAwait(false));
             cancellationToken.ThrowIfCancellationRequested();
             if (!ReleaseChecker.TryParseLatestRelease(json, CurrentVersion, out var update, out var isUpToDate))
                 return UpdateCheckResult.InvalidMetadata();
@@ -93,7 +102,7 @@ namespace TSN.PowerGuard
                     using (var response = await downloadClient.GetAsync(release.SignatureUri, deadline.Token).ConfigureAwait(false))
                     {
                         response.EnsureSuccessStatusCode();
-                        if (!ReleaseSignature.TryVerify(await response.Content.ReadAsStringAsync().ConfigureAwait(false), release.Version, release.AssetName, out sha256))
+                        if (!ReleaseSignature.TryVerify(Encoding.UTF8.GetString(await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false)), release.Version, release.AssetName, out sha256))
                             return null;
                     }
                     using (var response = await downloadClient.GetAsync(release.DownloadUri, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false))
@@ -155,11 +164,22 @@ namespace TSN.PowerGuard
             return path.StartsWith(_deviceNetworkPrefix, StringComparison.OrdinalIgnoreCase) ? _networkPrefix + path.Substring(_deviceNetworkPrefix.Length) : path.StartsWith(_devicePrefix, StringComparison.Ordinal) ? path.Substring(_devicePrefix.Length) : path;
         }
 
-        public void Launch()
+        /// <summary>Starts the setup. It closes the application when it replaces the files.</summary>
+        /// <returns>A task that ends when the setup has ended, or at once if Windows does not let this program wait for it.</returns>
+        public Task Launch()
         {
-            using (Process.Start(new ProcessStartInfo { FileName = GetFinalPath(), Arguments = _silentInstallArguments, UseShellExecute = true }))
+            var process = Process.Start(new ProcessStartInfo { FileName = GetFinalPath(), Arguments = _silentInstallArguments, UseShellExecute = true });
+            return process == null ? Task.CompletedTask : Task.Run(() =>
             {
-            }
+                using (process)
+                    try
+                    {
+                        process.WaitForExit();
+                    }
+                    catch (Win32Exception)
+                    {
+                    }
+            });
         }
         public void Dispose() => _content.Dispose();
     }

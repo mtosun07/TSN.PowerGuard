@@ -54,7 +54,7 @@ namespace TSN.PowerGuard.Tests.Ipc
                 client.Start();
                 client.Start();
                 Assert.IsTrue(WaitFor(() => replies.Count == 1));
-                Assert.IsTrue(client.IsConnected);
+                Assert.IsTrue(WaitFor(() => client.IsConnected));
                 Assert.IsTrue(replies.Single().TryGetMinutes(out var minutes));
                 Assert.AreEqual(7, minutes);
                 CollectionAssert.AreEqual(new[] { Process.GetCurrentProcess().SessionId }, sessions.ToArray());
@@ -313,7 +313,7 @@ namespace TSN.PowerGuard.Tests.Ipc
                 {
                     server.Start();
                     Assert.IsTrue(WaitFor(() => client.IsConnected));
-                    Assert.AreEqual(1, Volatile.Read(ref changes));
+                    Assert.IsTrue(WaitFor(() => Volatile.Read(ref changes) == 1));
                 }
                 Assert.IsTrue(WaitFor(() => !client.IsConnected));
                 Assert.IsFalse(client.Send(IpcMessage.Resume()));
@@ -323,8 +323,8 @@ namespace TSN.PowerGuard.Tests.Ipc
                     server.MessageReceived += (sender, e) => Interlocked.Increment(ref greetings);
                     server.Start();
                     Assert.IsTrue(WaitFor(() => Volatile.Read(ref greetings) == 1));
-                    Assert.IsTrue(client.IsConnected);
-                    Assert.AreEqual(3, Volatile.Read(ref changes));
+                    Assert.IsTrue(WaitFor(() => client.IsConnected));
+                    Assert.IsTrue(WaitFor(() => Volatile.Read(ref changes) == 3));
                 }
             }
         }

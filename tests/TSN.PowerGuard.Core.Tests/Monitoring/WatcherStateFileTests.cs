@@ -85,22 +85,43 @@ namespace TSN.PowerGuard.Tests.Monitoring
             }
         }
         [TestMethod]
-        public void LoadMetricOverride_PreservesPausesWithTheirKindAndDeletesFileWhenAllCleared()
+        public void TryLoadMetricOverrides_PreservesPausesWithTheirKindAndDeletesFileWhenAllCleared()
         {
             using (var folder = new TemporaryFolder())
             {
                 var path = folder.Combine("state.json");
-                var metric = new MetricOverrideRecord("{ETH-1}", 12, true, 35);
+                var metrics = new[] { new MetricOverrideRecord("{ETH-1}", 12, true, 35), new MetricOverrideRecord("{ETH-2}", 14, false, 50) };
                 WatcherStateFile.SavePauses(path, _now.AddMinutes(15), _now.AddMinutes(30), _bootTime, true);
-                WatcherStateFile.SaveMetricOverride(path, metric);
+                Assert.IsTrue(WatcherStateFile.TrySaveMetricOverrides(path, metrics));
                 Assert.IsTrue(WatcherStateFile.LoadPowerPauseEndsWithPower(path));
-                Assert.AreEqual(metric, WatcherStateFile.LoadMetricOverride(path));
+                Assert.IsTrue(WatcherStateFile.TryLoadMetricOverrides(path, out var loaded));
+                CollectionAssert.AreEqual(metrics, loaded.ToArray());
                 Assert.AreEqual(TimeSpan.FromMinutes(25), WatcherStateFile.LoadInternetPause(path, _now.AddMinutes(5), _bootTime));
                 WatcherStateFile.SavePauses(path, null, null, _bootTime);
                 Assert.IsTrue(File.Exists(path));
-                Assert.AreEqual(metric, WatcherStateFile.LoadMetricOverride(path));
-                WatcherStateFile.ClearMetricOverride(path);
+                using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    Assert.IsFalse(WatcherStateFile.TryLoadMetricOverrides(path, out _));
+                    Assert.IsFalse(WatcherStateFile.TrySaveMetricOverrides(path, Array.Empty<MetricOverrideRecord>()));
+                }
+                Assert.IsTrue(WatcherStateFile.TryLoadMetricOverrides(path, out loaded));
+                CollectionAssert.AreEqual(metrics, loaded.ToArray());
+                Assert.IsTrue(WatcherStateFile.TrySaveMetricOverrides(path, Array.Empty<MetricOverrideRecord>()));
                 Assert.IsFalse(File.Exists(path));
+            }
+        }
+        [TestMethod]
+        public void TryLoadMetricOverrides_FileOfAnEarlierVersion_ReturnsItsSingleRecord()
+        {
+            using (var folder = new TemporaryFolder())
+            {
+                var path = folder.Combine("state.json");
+                File.WriteAllText(path, "{\"MetricOverride\":{\"AdapterId\":\"{ETH-1}\",\"InterfaceIndex\":12,\"OriginalAutomaticMetric\":true,\"OriginalMetric\":35}}");
+                Assert.IsTrue(WatcherStateFile.TryLoadMetricOverrides(path, out var records));
+                Assert.AreEqual(new MetricOverrideRecord("{ETH-1}", 12, true, 35), records.Single());
+                File.WriteAllText(path, "{\"MetricOverrides\":[{\"AdapterId\":\"{ETH-1}\",\"InterfaceIndex\":12,\"OriginalMetric\":35}]}");
+                Assert.IsTrue(WatcherStateFile.TryLoadMetricOverrides(path, out records));
+                Assert.AreEqual(0, records.Count);
             }
         }
     }

@@ -18,7 +18,6 @@ namespace TSN.PowerGuard.Monitoring
 
 
         private const string _devicesKey = "Devices";
-        private const string _temporarySuffix = ".tmp";
 
         private readonly string _path;
 
@@ -29,7 +28,7 @@ namespace TSN.PowerGuard.Monitoring
         {
             try
             {
-                if (File.Exists(_path) && JsonValue.TryParse(File.ReadAllText(_path, Encoding.UTF8), out var json) && json.IsObject && json[_devicesKey] != null)
+                if (File.Exists(_path) && DataFolder.IsFileTrusted(_path) && JsonValue.TryParse(File.ReadAllText(_path, Encoding.UTF8), out var json) && json.IsObject && json[_devicesKey] != null)
                     return json[_devicesKey].Items.Where(x => x.IsObject).Select(LearnedDevice.FromJson).Where(x => x.DeviceId.Length > 0).ToArray();
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
@@ -43,15 +42,9 @@ namespace TSN.PowerGuard.Monitoring
         {
             if (devices == null)
                 throw new ArgumentNullException(nameof(devices));
-            var temporaryPath = _path + _temporarySuffix;
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(_path));
-                File.WriteAllText(temporaryPath, JsonValue.FromObject(new[] { new KeyValuePair<string, JsonValue>(_devicesKey, JsonValue.FromArray(devices.Select(x => x.ToJson()))) }).ToString(true), new UTF8Encoding(false));
-                if (File.Exists(_path))
-                    File.Replace(temporaryPath, _path, null);
-                else
-                    File.Move(temporaryPath, _path);
+                DurableFile.Write(_path, JsonValue.FromObject(new[] { new KeyValuePair<string, JsonValue>(_devicesKey, JsonValue.FromArray(devices.Select(x => x.ToJson()))) }).ToString(true), new UTF8Encoding(false));
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {

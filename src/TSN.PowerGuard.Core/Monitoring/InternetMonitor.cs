@@ -36,8 +36,11 @@ namespace TSN.PowerGuard.Monitoring
             _commands = new ConcurrentQueue<Action<TimeSpan>>();
             _wake = new AutoResetEvent(false);
             _eligible = new List<CandidateEntry>();
+            _metrics = new List<MetricOverrideRecord>();
+            _metricsNotRestored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             _stateArgument = string.Empty;
             _activeNetworkName = string.Empty;
+            _activeNetworkId = string.Empty;
             _status = new InternetStatus(InternetState.None, string.Empty, _settings.InternetWatcherEnabled, _settings.InternetSwitchEnabled, string.Empty, false, null);
         }
 
@@ -68,12 +71,16 @@ namespace TSN.PowerGuard.Monitoring
         private readonly ConcurrentQueue<Action<TimeSpan>> _commands;
         private readonly AutoResetEvent _wake;
         private readonly List<CandidateEntry> _eligible;
+        /// <summary>The original priorities of the adapters whose priority is changed or could not be restored yet.</summary>
+        private readonly List<MetricOverrideRecord> _metrics;
+        private readonly HashSet<string> _metricsNotRestored;
         private PowerGuardSettings _settings;
         private volatile InternetStatus _status;
         private InternetState _state;
         private string _stateArgument;
         private string _activeNetworkName;
-        private bool _started;
+        private string _activeNetworkId;
+        private bool _metricsLoaded;
         private string _lastError;
         private bool _onBackupNetwork;
         private bool _offlineLogged;
@@ -85,6 +92,7 @@ namespace TSN.PowerGuard.Monitoring
         private int _backoffIndex;
         private string _originalWifiProfile;
         private string _originalName;
+        private string _originalId;
         private string _originalMetricAdapterId;
         private bool _originalIsBackup;
         private DateTime _scanStartedUtc;
@@ -92,7 +100,8 @@ namespace TSN.PowerGuard.Monitoring
         private TimeSpan _connectDeadline;
         private TimeSpan? _nextRetryAt;
         private TimeSpan? _pauseUntil;
-        private MetricOverrideRecord _activeMetric;
+        private string _preferredAdapter;
+        private bool _metricsUnsaved;
 
         /// <summary>Occurs when <see cref="Status"/> has changed.</summary>
         public event EventHandler StatusChanged;
@@ -108,24 +117,37 @@ namespace TSN.PowerGuard.Monitoring
             _commands.Enqueue(command);
             _wake.Set();
         }
-        private void RestoreStartupMetric()
+        private static bool IsSameAdapter(string first, string second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+        private void SaveMetrics() => _metricsUnsaved = !_metricStore.TrySaveMetricOverrides(_metrics);
+        /// <summary>Restores the original priority of every adapter except the preferred one. A record is kept until that succeeds, for example until an adapter that was unplugged is back, and the attempt is repeated at every step.</summary>
+        private void RestoreMetrics()
         {
-            var leftover = _metricStore.LoadMetricOverride();
-            if (leftover == null)
-                return;
-            if (_adapters.TryRestoreMetric(leftover))
+            var restored = 0;
+            foreach (var record in _metrics.Where(x => !IsSameAdapter(x.AdapterId, _preferredAdapter)).ToArray())
+                if (_adapters.TryRestoreMetric(record))
+                {
+                    _metrics.Remove(record);
+                    _metricsNotRestored.Remove(record.AdapterId);
+                    restored++;
+                }
+                else if (_metricsNotRestored.Add(record.AdapterId))
+                    _log.Write(EventIds.InternetMetricNotRestored);
+            if (restored > 0)
                 _log.Write(EventIds.InternetMetricRestored);
-            _metricStore.SaveMetricOverride(null);
-            _activeMetric = null;
+            if (restored > 0 || _metricsUnsaved)
+                SaveMetrics();
         }
-        private void RestoreActiveMetricIfAny()
+        private void LoadMetrics()
         {
-            if (_activeMetric == null)
+            if (!_metricStore.TryLoadMetricOverrides(out var records))
                 return;
-            if (_adapters.TryRestoreMetric(_activeMetric))
-                _log.Write(EventIds.InternetMetricRestored);
-            _metricStore.SaveMetricOverride(null);
-            _activeMetric = null;
+            _metrics.AddRange(records);
+            _metricsLoaded = true;
+        }
+        private void ReleasePreferredAdapter()
+        {
+            _preferredAdapter = null;
+            RestoreMetrics();
         }
         private void ResetSwitchState()
         {
@@ -154,7 +176,7 @@ namespace TSN.PowerGuard.Monitoring
         private void Publish(TimeSpan elapsed, DateTime now)
         {
             var pausedUntil = _pauseUntil.HasValue ? now + (_pauseUntil.Value - elapsed) : (DateTime?)null;
-            _status = new InternetStatus(_state, _stateArgument, _settings.InternetWatcherEnabled, _settings.InternetSwitchEnabled, _activeNetworkName, _onBackupNetwork, pausedUntil);
+            _status = new InternetStatus(_state, _stateArgument, _settings.InternetWatcherEnabled, _settings.InternetSwitchEnabled, _activeNetworkName, _onBackupNetwork, pausedUntil, _activeNetworkId);
             StatusChanged?.Invoke(this, EventArgs.Empty);
         }
         private bool ProbeInternet()
@@ -171,6 +193,7 @@ namespace TSN.PowerGuard.Monitoring
             var wifi = wifiAdapters.FirstOrDefault(x => x.IsConnected && string.Equals(x.InterfaceId.ToString("B"), active, StringComparison.OrdinalIgnoreCase));
             var index = wifi == null ? FindNetworkIndex(networks, NetworkTargetKind.Ethernet, active) : FindNetworkIndex(networks, NetworkTargetKind.Wifi, wifi.ConnectedProfile);
             onBackup = index > 0;
+            _activeNetworkId = index >= 0 ? networks[index].Id : string.Empty;
             if (index >= 0)
                 return networks[index].Name;
             return wifi == null ? physicalAdapters.FirstOrDefault(x => x.Kind == PhysicalAdapterKind.Ethernet && string.Equals(x.AdapterId, active, StringComparison.OrdinalIgnoreCase))?.Name ?? string.Empty : string.IsNullOrEmpty(wifi.ConnectedProfile) ? wifi.ConnectedSsid : wifi.ConnectedProfile;
@@ -178,13 +201,14 @@ namespace TSN.PowerGuard.Monitoring
         private void RememberOriginalConnection(IReadOnlyList<WifiAdapterState> wifiAdapters)
         {
             _originalWifiProfile = wifiAdapters.FirstOrDefault(x => x.IsConnected && !string.IsNullOrEmpty(x.ConnectedProfile))?.ConnectedProfile ?? string.Empty;
-            _originalMetricAdapterId = _activeMetric?.AdapterId;
+            _originalMetricAdapterId = _preferredAdapter;
             _originalName = _activeNetworkName;
+            _originalId = _activeNetworkId;
             _originalIsBackup = _onBackupNetwork;
         }
         private string FindActiveAdapter(IReadOnlyList<PhysicalAdapterInfo> physicalAdapters, IReadOnlyList<WifiAdapterState> wifiAdapters)
         {
-            var route = _activeMetric?.AdapterId ?? _settings.InternetProbeAddresses.Select(_adapters.FindAdapter).FirstOrDefault(x => !string.IsNullOrEmpty(x));
+            var route = _preferredAdapter ?? _settings.InternetProbeAddresses.Select(_adapters.FindAdapter).FirstOrDefault(x => !string.IsNullOrEmpty(x));
             if (physicalAdapters.Any(x => string.Equals(x.AdapterId, route, StringComparison.OrdinalIgnoreCase)))
                 return route;
             return physicalAdapters.FirstOrDefault(x => x.Kind == PhysicalAdapterKind.Ethernet && x.IsEnabled && x.IsMediaConnected)?.AdapterId ?? wifiAdapters.FirstOrDefault(x => x.IsConnected)?.InterfaceId.ToString("B");
@@ -224,7 +248,7 @@ namespace TSN.PowerGuard.Monitoring
                 _log.Write(EventIds.InternetSwitchingNetwork, candidate.Network.Name);
                 if (candidate.Network.Kind == NetworkTargetKind.Wifi)
                 {
-                    RestoreActiveMetricIfAny();
+                    ReleasePreferredAdapter();
                     if (wifiAdapters.Any(x => x.IsConnected && string.Equals(x.ConnectedProfile, candidate.Network.WifiProfile, StringComparison.OrdinalIgnoreCase)) || _wifi.Connect(candidate.Network.WifiProfile))
                     {
                         _phase = SwitchPhase.ConnectingWifi;
@@ -241,16 +265,35 @@ namespace TSN.PowerGuard.Monitoring
             }
             return CompleteFailedSwitchRound(now, wifiAdapters);
         }
+        /// <summary>Gives an adapter the highest priority. Its original priority is written to the disk first, so that it can be restored even if the service stops at once.</summary>
         private bool TryPreferAdapter(string adapterId)
         {
-            if (_activeMetric != null && string.Equals(_activeMetric.AdapterId, adapterId, StringComparison.OrdinalIgnoreCase))
+            if (IsSameAdapter(_preferredAdapter, adapterId))
                 return true;
-            RestoreActiveMetricIfAny();
-            if (!_adapters.TryApplyLowMetric(adapterId, out var previous))
+            _preferredAdapter = null;
+            if (!_metricsLoaded)
                 return false;
-            _activeMetric = previous;
-            _metricStore.SaveMetricOverride(previous);
-            return true;
+            var isKnown = _metrics.Any(x => IsSameAdapter(x.AdapterId, adapterId));
+            if (!isKnown)
+            {
+                if (!_adapters.TryReadMetric(adapterId, out var record))
+                    return false;
+                _metrics.Add(record);
+                SaveMetrics();
+            }
+            if (!_metricsUnsaved && _adapters.TryApplyLowMetric(adapterId))
+            {
+                _preferredAdapter = adapterId;
+                RestoreMetrics();
+                return true;
+            }
+            if (!isKnown)
+            {
+                _metrics.RemoveAll(x => IsSameAdapter(x.AdapterId, adapterId));
+                SaveMetrics();
+            }
+            RestoreMetrics();
+            return false;
         }
         private TimeSpan HandleCandidateConnected(TimeSpan now, IReadOnlyList<WifiAdapterState> wifiAdapters)
         {
@@ -266,6 +309,7 @@ namespace TSN.PowerGuard.Monitoring
                 _nextRetryAt = null;
                 _onBackupNetwork = candidate.OriginalIndex > 0;
                 _activeNetworkName = candidate.Network.Name;
+                _activeNetworkId = candidate.Network.Id;
                 _state = _onBackupNetwork ? InternetState.BackupOnline : InternetState.Online;
                 _stateArgument = _activeNetworkName;
                 _log.Write(EventIds.InternetSwitchedNetwork, _activeNetworkName);
@@ -274,20 +318,47 @@ namespace TSN.PowerGuard.Monitoring
             _log.Write(EventIds.InternetNetworkNoAccess, candidate.Network.Name);
             return BeginNextCandidate(now, wifiAdapters);
         }
+        private void ReturnToOriginalConnection(IReadOnlyList<WifiAdapterState> wifiAdapters)
+        {
+            if (_originalMetricAdapterId == null || !TryPreferAdapter(_originalMetricAdapterId))
+                ReleasePreferredAdapter();
+            if (_originalWifiProfile.Length > 0 && !wifiAdapters.Any(x => x.IsConnected && string.Equals(x.ConnectedProfile, _originalWifiProfile, StringComparison.OrdinalIgnoreCase)))
+                _wifi.Connect(_originalWifiProfile);
+            _onBackupNetwork = _originalIsBackup;
+            _activeNetworkName = _originalName;
+            _activeNetworkId = _originalId;
+        }
+        /// <summary>Ends a switch that a request interrupts and returns to the connection from which it started, because the network being tried is not verified.</summary>
+        /// <returns><see langword="true"/> if the previous connection is being established again; otherwise <see langword="false"/>.</returns>
+        private bool AbandonSwitch()
+        {
+            var isChanged = _phase == SwitchPhase.ConnectingWifi || _phase == SwitchPhase.WaitingRoute;
+            ResetSwitchState();
+            if (!isChanged)
+                return false;
+            var isReturned = false;
+            try
+            {
+                if (string.IsNullOrEmpty(_originalName))
+                    ReleasePreferredAdapter();
+                else
+                    ReturnToOriginalConnection(_wifi.GetAdapters());
+                isReturned = true;
+            }
+            finally
+            {
+                if (!isReturned)
+                    _preferredAdapter = null;
+            }
+            return true;
+        }
         private TimeSpan CompleteFailedSwitchRound(TimeSpan now, IReadOnlyList<WifiAdapterState> wifiAdapters)
         {
             var stayName = string.Empty;
             if (!string.IsNullOrEmpty(_originalName))
             {
                 stayName = _originalName;
-                if (_originalMetricAdapterId != null)
-                    TryPreferAdapter(_originalMetricAdapterId);
-                else
-                    RestoreActiveMetricIfAny();
-                if (_originalWifiProfile.Length > 0 && !wifiAdapters.Any(x => x.IsConnected && string.Equals(x.ConnectedProfile, _originalWifiProfile, StringComparison.OrdinalIgnoreCase)))
-                    _wifi.Connect(_originalWifiProfile);
-                _onBackupNetwork = _originalIsBackup;
-                _activeNetworkName = _originalName;
+                ReturnToOriginalConnection(wifiAdapters);
             }
             else if (_firstConnectedPos.HasValue)
             {
@@ -297,18 +368,20 @@ namespace TSN.PowerGuard.Monitoring
                     TryPreferAdapter(best.Network.AdapterId);
                 else
                 {
-                    RestoreActiveMetricIfAny();
+                    ReleasePreferredAdapter();
                     if (!wifiAdapters.Any(x => x.IsConnected && string.Equals(x.ConnectedProfile, best.Network.WifiProfile, StringComparison.OrdinalIgnoreCase)))
                         _wifi.Connect(best.Network.WifiProfile);
                 }
                 _onBackupNetwork = best.OriginalIndex > 0;
                 _activeNetworkName = best.Network.Name;
+                _activeNetworkId = best.Network.Id;
             }
             else
             {
-                RestoreActiveMetricIfAny();
+                ReleasePreferredAdapter();
                 _onBackupNetwork = false;
                 _activeNetworkName = string.Empty;
+                _activeNetworkId = string.Empty;
             }
             var waitMinutes = _backoffMinutes[Math.Min(_backoffIndex, _backoffMinutes.Length - 1)];
             if (_backoffIndex < _backoffMinutes.Length - 1)
@@ -355,15 +428,27 @@ namespace TSN.PowerGuard.Monitoring
                     _stateArgument = current.Network.Name;
                     return _phaseReadyAt - now;
                 }
+                if (current.Network.Kind == NetworkTargetKind.Wifi && !HasGateway(current.Network.WifiProfile, wifiAdapters))
+                {
+                    if (now >= _connectDeadline)
+                    {
+                        _log.Write(EventIds.InternetNetworkNoAccess, current.Network.Name);
+                        return BeginNextCandidate(now, wifiAdapters);
+                    }
+                    _state = InternetState.Switching;
+                    _stateArgument = current.Network.Name;
+                    return _connectPoll;
+                }
                 return HandleCandidateConnected(now, wifiAdapters);
             }
             var connected = wifiAdapters.FirstOrDefault(x => x.IsConnected && string.Equals(x.ConnectedProfile, current.Network.WifiProfile, StringComparison.OrdinalIgnoreCase));
             if (connected != null)
             {
-                if (!physicalAdapters.Any(x => x.Kind == PhysicalAdapterKind.Ethernet && x.IsEnabled && x.IsMediaConnected) || !TryPreferAdapter(connected.InterfaceId.ToString("B")))
-                    return HandleCandidateConnected(now, wifiAdapters);
+                if (physicalAdapters.Any(x => x.Kind == PhysicalAdapterKind.Ethernet && x.IsEnabled && x.IsMediaConnected))
+                    TryPreferAdapter(connected.InterfaceId.ToString("B"));
                 _phase = SwitchPhase.WaitingRoute;
                 _phaseReadyAt = now + _routeSettle;
+                _connectDeadline = now + TimeSpan.FromSeconds(_settings.ConnectTimeoutSeconds);
                 _state = InternetState.Switching;
                 _stateArgument = current.Network.Name;
                 return _routeSettle;
@@ -373,6 +458,12 @@ namespace TSN.PowerGuard.Monitoring
             _state = InternetState.Switching;
             _stateArgument = current.Network.Name;
             return _connectPoll;
+        }
+        /// <summary>Determines whether the adapter that uses a profile received an address and a gateway, which can take several seconds after the connection.</summary>
+        private bool HasGateway(string profile, IReadOnlyList<WifiAdapterState> wifiAdapters)
+        {
+            var connected = wifiAdapters.FirstOrDefault(x => x.IsConnected && string.Equals(x.ConnectedProfile, profile, StringComparison.OrdinalIgnoreCase));
+            return connected != null && !string.IsNullOrEmpty(_adapters.GetGatewayAddress(connected.InterfaceId.ToString("B")));
         }
         private TimeSpan ReportOnline(IReadOnlyList<MonitoredNetwork> networks, IReadOnlyList<PhysicalAdapterInfo> physicalAdapters, IReadOnlyList<WifiAdapterState> wifiAdapters)
         {
@@ -394,13 +485,14 @@ namespace TSN.PowerGuard.Monitoring
             if (!_settings.InternetWatcherEnabled)
             {
                 ResetSwitchState();
-                RestoreActiveMetricIfAny();
+                ReleasePreferredAdapter();
                 _offlineLogged = false;
                 _failedProbes = 0;
                 _backoffIndex = 0;
                 _nextRetryAt = null;
                 _onBackupNetwork = false;
                 _activeNetworkName = string.Empty;
+                _activeNetworkId = string.Empty;
                 _state = InternetState.Disabled;
                 return PollInterval;
             }
@@ -418,13 +510,14 @@ namespace TSN.PowerGuard.Monitoring
                 ResetSwitchState();
                 _onBackupNetwork = false;
                 _activeNetworkName = string.Empty;
+                _activeNetworkId = string.Empty;
                 _state = InternetState.LocalNetworkOff;
                 return PollInterval;
             }
             if (_phase != SwitchPhase.Idle)
                 return ContinueSwitchPhase(now, networks, physicalAdapters, wifiAdapters);
-            if (_activeMetric != null && !physicalAdapters.Any(x => x.IsMediaConnected && string.Equals(x.AdapterId, _activeMetric.AdapterId, StringComparison.OrdinalIgnoreCase)))
-                RestoreActiveMetricIfAny();
+            if (_preferredAdapter != null && !physicalAdapters.Any(x => x.IsMediaConnected && IsSameAdapter(x.AdapterId, _preferredAdapter)))
+                ReleasePreferredAdapter();
             if (ProbeInternet())
                 return ReportOnline(networks, physicalAdapters, wifiAdapters);
             _activeNetworkName = DescribeActiveConnection(networks, physicalAdapters, wifiAdapters, out _onBackupNetwork);
@@ -441,7 +534,7 @@ namespace TSN.PowerGuard.Monitoring
             }
             if (!_settings.InternetSwitchEnabled || networks.Count == 0)
             {
-                RestoreActiveMetricIfAny();
+                ReleasePreferredAdapter();
                 _state = InternetState.Offline;
                 return PollInterval;
             }
@@ -513,11 +606,9 @@ namespace TSN.PowerGuard.Monitoring
         private TimeSpan TickCore()
         {
             var elapsed = _clock.Elapsed;
-            if (!_started)
-            {
-                _started = true;
-                RestoreStartupMetric();
-            }
+            if (!_metricsLoaded)
+                LoadMetrics();
+            RestoreMetrics();
             while (_commands.TryDequeue(out var command))
                 command(elapsed);
             UpdatePause(elapsed);
@@ -529,13 +620,21 @@ namespace TSN.PowerGuard.Monitoring
             Publish(elapsed, _clock.Now);
             return delay < _minimumDelay ? _minimumDelay : delay;
         }
-        /// <summary>Runs the internet watcher loop until cancellation is requested.</summary>
+        /// <summary>Runs the internet watcher loop until cancellation is requested. Then the original priority of an adapter that is preferred for a backup network is restored.</summary>
         /// <param name="cancellationToken">The token that stops the watcher.</param>
         public void Run(CancellationToken cancellationToken)
         {
             var handles = new[] { cancellationToken.WaitHandle, _wake };
             while (!cancellationToken.IsCancellationRequested)
                 WaitHandle.WaitAny(handles, Tick());
+            try
+            {
+                ReleasePreferredAdapter();
+            }
+            catch (Exception ex) when (!(ex is OutOfMemoryException))
+            {
+                _log.Write(EventIds.InternetWatcherError, ex.GetType().Name + ": " + ex.Message);
+            }
         }
         /// <summary>Applies new settings cleanly on the next step.</summary>
         /// <param name="settings">The updated settings.</param>
@@ -543,13 +642,14 @@ namespace TSN.PowerGuard.Monitoring
         public void ApplySettings(PowerGuardSettings settings)
         {
             var copy = Copy(settings ?? throw new ArgumentNullException(nameof(settings)));
-            Post(_ =>
+            Post(now =>
             {
                 _settings = copy;
                 _failedProbes = 0;
-                ResetSwitchState();
                 _nextRetryAt = null;
                 _backoffIndex = 0;
+                if (AbandonSwitch())
+                    _nextRetryAt = now + TimeSpan.FromSeconds(copy.ConnectTimeoutSeconds);
             });
         }
         /// <summary>Pauses internet checks and switching for a chosen duration.</summary>
@@ -566,7 +666,7 @@ namespace TSN.PowerGuard.Monitoring
                     _log.Write(EventIds.InternetPaused);
                 _pauseUntil = now + limited;
                 _wasPaused = true;
-                ResetSwitchState();
+                AbandonSwitch();
             });
         }
         /// <summary>Resumes internet checks immediately.</summary>

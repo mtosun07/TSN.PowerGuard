@@ -30,6 +30,7 @@ namespace TSN.PowerGuard.Views
             _pauseDuration.Text = session.Settings.DefaultSuppressMinutes.ToString(CultureInfo.InvariantCulture);
             _session.StatusChanged += OnChanged;
             _session.SettingsChanged += OnChanged;
+            _session.SaveCompleted += OnSaveCompleted;
             Refresh();
         }
 
@@ -146,7 +147,7 @@ namespace TSN.PowerGuard.Views
         {
             var items = status == null ? Array.Empty<DeviceSummaryItem>() : status.Devices.Select(x => CreateDeviceItem(x, translator)).ToArray();
             _noDevicesText.Visibility = _session.Settings.Devices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            var content = string.Join("\n", items.Select(x => x.Id + x.Symbol + x.Name + x.Health));
+            var content = string.Join("\n", items.Select(x => x.Id + x.Symbol + x.Name + x.Health + x.ActionVisibility));
             if (string.Equals(content, _shownDevices, StringComparison.Ordinal))
                 return;
             _shownDevices = content;
@@ -185,7 +186,17 @@ namespace TSN.PowerGuard.Views
         {
             var copy = PowerGuardSettings.FromJson(_session.Settings.ToJson());
             apply(copy);
-            _session.Send(IpcMessage.SaveSettings(copy));
+            ShowSaveError(_session.Save(this, copy) ? string.Empty : _session.DescribeUnsent());
+        }
+        private void ShowSaveError(string text)
+        {
+            _saveErrorText.Text = "\u2716 " + text;
+            _saveErrorText.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        private void OnSaveCompleted(object sender, SaveResultEventArgs e)
+        {
+            if (ReferenceEquals(e.Requester, this))
+                ShowSaveError(string.Join(Environment.NewLine, e.Errors.Select(x => _session.Translator.Format(x))));
         }
         private DeviceSummaryItem CreateDeviceItem(DeviceStatus device, Localization.Translator translator)
         {
@@ -263,6 +274,7 @@ namespace TSN.PowerGuard.Views
         {
             _session.StatusChanged -= OnChanged;
             _session.SettingsChanged -= OnChanged;
+            _session.SaveCompleted -= OnSaveCompleted;
         }
 
 

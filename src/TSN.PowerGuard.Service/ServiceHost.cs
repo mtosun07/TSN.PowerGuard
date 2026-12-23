@@ -1,7 +1,10 @@
 ﻿using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
+using System.Security;
 using System.Threading;
 using TSN.PowerGuard.Configuration;
 using TSN.PowerGuard.Ipc;
@@ -28,10 +31,15 @@ namespace TSN.PowerGuard.Service
         public ServiceHost()
         {
             _gate = new object();
+            _saveGate = new object();
             _bootTime = SystemClock.BootTime;
             _log = new EventLogFile(AppPaths.LogFile, AppPaths.OldLogFile, () => DateTime.Now);
             _refusals = new RefusedRequestLog(_log, () => _uptime.Elapsed);
-            _settings = LoadSettings(out _migratedLegacy, out _settingsUnread, out _settingsFromCopy);
+            if (!AppPaths.IsCustomData)
+                DataFolder.Protect(AppPaths.DataDirectory);
+            _loaded = LoadSettings();
+            _settings = _loaded.Settings;
+            _settingsUnread = _loaded.IsUnread;
             ApplyPresentation(_settings);
             var clock = new SystemClock();
             var pinger = new Pinger();
@@ -56,9 +64,12 @@ namespace TSN.PowerGuard.Service
 
         private static readonly TimeSpan _stopTimeout = TimeSpan.FromSeconds(10);
         private static readonly TimeSpan _settingsRetry = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan _pauseTolerance = TimeSpan.FromSeconds(2);
         private static readonly string _serviceVersion = typeof(ServiceHost).Assembly.GetName().Version.ToString(_versionFieldCount);
 
         private readonly object _gate;
+        /// <summary>Held while settings are written, applied and sent, so that the file, the watchers and the applications end up with the same settings. It is always taken before <see cref="_gate"/>.</summary>
+        private readonly object _saveGate;
         private readonly DateTime _bootTime;
         private readonly EventLogFile _log;
         private readonly RefusedRequestLog _refusals;
@@ -71,14 +82,14 @@ namespace TSN.PowerGuard.Service
         private readonly Thread _thread;
         private readonly Thread _internetThread;
         private readonly Timer _settingsTimer;
-        private readonly bool _migratedLegacy;
-        private readonly bool _settingsFromCopy;
+        private readonly LoadedSettings _loaded;
         private volatile Translator _translator;
         private PowerGuardSettings _settings;
         private DateTime? _savedPowerPause;
         private DateTime? _savedInternetPause;
         private bool _savedPauseEndsWithPower;
         private bool _settingsUnread;
+        private bool _folderRefused;
         private int _state;
 
 
@@ -98,18 +109,21 @@ namespace TSN.PowerGuard.Service
             if (validation.IsValid)
                 try
                 {
-                    lock (_gate)
+                    lock (_saveGate)
                     {
-                        SettingsFile.Save(AppPaths.ConfigFile, settings);
-                        SaveSettingsCopy(settings);
-                        _settings = settings;
-                        _settingsUnread = false;
-                        ApplyPresentation(settings);
+                        lock (_gate)
+                        {
+                            SettingsFile.Save(AppPaths.ConfigFile, settings);
+                            SaveSettingsCopy(settings);
+                            _settings = settings;
+                            _settingsUnread = false;
+                            ApplyPresentation(settings);
+                        }
+                        _monitor.ApplySettings(settings);
+                        _internetMonitor.ApplySettings(settings);
+                        _log.Write(EventIds.SettingsSaved);
+                        _server.Broadcast(IpcMessage.Settings(settings, _serviceVersion));
                     }
-                    _monitor.ApplySettings(settings);
-                    _internetMonitor.ApplySettings(settings);
-                    _log.Write(EventIds.SettingsSaved);
-                    _server.Broadcast(IpcMessage.Settings(settings, _serviceVersion));
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
@@ -122,6 +136,7 @@ namespace TSN.PowerGuard.Service
         /// <summary>Reads the settings file again when it could not be read at startup, for example because another program held it open. Without this the service would keep running with its copy of the settings, or without any device to watch if there is none.</summary>
         private void OnSettingsRetry(object state)
         {
+            lock (_saveGate)
             lock (_gate)
             {
                 if (_state == 2)
@@ -131,17 +146,16 @@ namespace TSN.PowerGuard.Service
                     _settingsTimer.Change(Timeout.Infinite, Timeout.Infinite);
                     return;
                 }
-                var settings = LoadSettings(out var migratedLegacy, out var unread, out _);
-                if (unread)
+                var loaded = LoadSettings();
+                if (loaded.IsUnread)
                     return;
+                var settings = loaded.Settings;
                 _settingsUnread = false;
                 _settings = settings;
                 ApplyPresentation(settings);
                 _monitor.ApplySettings(settings);
                 _internetMonitor.ApplySettings(settings);
-                _log.Write(EventIds.SettingsReadLater);
-                if (migratedLegacy)
-                    _log.Write(EventIds.SettingsMigrated);
+                _log.Write(loaded.EventId ?? EventIds.SettingsReadLater);
                 _server.Broadcast(IpcMessage.Settings(settings, _serviceVersion));
             }
         }
@@ -153,8 +167,31 @@ namespace TSN.PowerGuard.Service
             else
                 _log.Write(EventIds.ChannelBlocked, fault);
         }
+        /// <summary>Reports once when the data folder can no longer be used. The event log lies in that folder and keeps the event in memory, so it is written to the Windows event log as well.</summary>
+        private void CheckDataFolder()
+        {
+            var isRefused = !DataFolder.IsTrusted(AppPaths.DataDirectory);
+            lock (_gate)
+            {
+                if (isRefused == _folderRefused)
+                    return;
+                _folderRefused = isRefused;
+            }
+            if (!isRefused)
+                return;
+            _log.Write(EventIds.DataFolderRefused, AppPaths.DataDirectory);
+            try
+            {
+                if (_translator.TryFormatEvent(EventIds.DataFolderRefused, new object[] { AppPaths.DataDirectory }, out var description))
+                    EventLog.WriteEntry(PowerGuardService.Name, description, EventLogEntryType.Error);
+            }
+            catch (Exception ex) when (ex is SecurityException || ex is InvalidOperationException || ex is Win32Exception)
+            {
+            }
+        }
         private void OnStatusChanged(object sender, EventArgs e)
         {
+            CheckDataFolder();
             _refusals.Flush();
             _log.Flush();
             MonitorStatus status;
@@ -163,13 +200,14 @@ namespace TSN.PowerGuard.Service
                 status = CombinedStatus();
                 _server.Broadcast(IpcMessage.Status(status));
                 var endsWithPower = _monitor.PauseEndsWhenPowerReturns;
-                if (status.PausedUntil == _savedPowerPause && status.InternetPausedUntil == _savedInternetPause && endsWithPower == _savedPauseEndsWithPower)
+                if (IsSamePause(status.PausedUntil, _savedPowerPause) && IsSamePause(status.InternetPausedUntil, _savedInternetPause) && endsWithPower == _savedPauseEndsWithPower)
+                    return;
+                if (!WatcherStateFile.SavePauses(AppPaths.StateFile, status.PausedUntil, status.InternetPausedUntil, _bootTime, endsWithPower))
                     return;
                 _savedPowerPause = status.PausedUntil;
                 _savedInternetPause = status.InternetPausedUntil;
                 _savedPauseEndsWithPower = endsWithPower;
             }
-            WatcherStateFile.SavePauses(AppPaths.StateFile, _savedPowerPause, _savedInternetPause, _bootTime, _savedPauseEndsWithPower);
         }
         private void OnMessageReceived(object sender, IpcMessageEventArgs e)
         {
@@ -229,6 +267,8 @@ namespace TSN.PowerGuard.Service
             }
         }
 
+        /// <summary>Compares the ends of two pauses. The end is calculated from two clocks at every step, so it varies by some milliseconds.</summary>
+        private static bool IsSamePause(DateTime? first, DateTime? second) => first.HasValue == second.HasValue && (!first.HasValue || (first.Value - second.Value).Duration() < _pauseTolerance);
         /// <summary>Writes the copy of the settings that is used when the settings file cannot be read. The settings file itself was written or read before, so a copy that cannot be written is not a failure.</summary>
         private static void SaveSettingsCopy(PowerGuardSettings settings)
         {
@@ -240,20 +280,34 @@ namespace TSN.PowerGuard.Service
             {
             }
         }
-        private static PowerGuardSettings LoadSettings(out bool migratedLegacy, out bool unread, out bool isCopy)
+        private static void TrySaveSettings(PowerGuardSettings settings)
         {
-            migratedLegacy = false;
-            unread = false;
-            isCopy = false;
-            if (File.Exists(AppPaths.ConfigFile))
+            try
             {
-                if (!SettingsFile.TryLoad(AppPaths.ConfigFile, out var loaded, out migratedLegacy))
-                {
-                    unread = true;
-                    isCopy = File.Exists(AppPaths.ConfigCopyFile) && SettingsFile.TryLoad(AppPaths.ConfigCopyFile, out loaded);
-                    return isCopy ? loaded : new PowerGuardSettings();
-                }
-                if (migratedLegacy)
+                SettingsFile.Save(AppPaths.ConfigFile, settings);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+            }
+        }
+        /// <summary>Creates settings that watch the router, which is the usual first device.</summary>
+        private static PowerGuardSettings CreateFirstSettings()
+        {
+            var settings = new PowerGuardSettings();
+            var gateway = NetworkAdapters.GetDefaultGateway();
+            if (gateway != null)
+                settings.Devices = new[] { new PowerDevice(null, _firstDeviceName, true, true, gateway, string.Empty, false, string.Empty, string.Empty, false, string.Empty) };
+            return settings;
+        }
+        /// <summary>Reads the settings. The copy is used when the settings file cannot be read, and the file is written again from it when it is missing. New settings are created only when neither of them exists.</summary>
+        private static LoadedSettings LoadSettings()
+        {
+            if (!DataFolder.IsTrusted(AppPaths.DataDirectory))
+                return new LoadedSettings(CreateFirstSettings(), null, true);
+            var isPresent = File.Exists(AppPaths.ConfigFile);
+            if (isPresent && SettingsFile.TryLoad(AppPaths.ConfigFile, out var loaded, out var isMigrated))
+            {
+                if (isMigrated)
                     try
                     {
                         SettingsFile.BackupLegacyIfNeeded(AppPaths.ConfigFile, AppPaths.LegacyConfigBackupFile);
@@ -263,21 +317,21 @@ namespace TSN.PowerGuard.Service
                     {
                     }
                 SaveSettingsCopy(loaded);
-                return loaded;
+                return new LoadedSettings(loaded, isMigrated ? EventIds.SettingsMigrated : null, false);
             }
-            var settings = new PowerGuardSettings();
-            var gateway = NetworkAdapters.GetDefaultGateway();
-            if (gateway != null)
-                settings.Devices = new[] { new PowerDevice(null, _firstDeviceName, true, true, gateway, string.Empty, false, string.Empty, string.Empty, false, string.Empty) };
-            try
+            if (File.Exists(AppPaths.ConfigCopyFile) && SettingsFile.TryLoad(AppPaths.ConfigCopyFile, out var copy))
             {
-                SettingsFile.Save(AppPaths.ConfigFile, settings);
-                SaveSettingsCopy(settings);
+                if (isPresent)
+                    return new LoadedSettings(copy, EventIds.SettingsCopyUsed, true);
+                TrySaveSettings(copy);
+                return new LoadedSettings(copy, EventIds.SettingsRestored, false);
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            {
-            }
-            return settings;
+            if (isPresent || SettingsFile.IsLocked(AppPaths.ConfigCopyFile))
+                return new LoadedSettings(new PowerGuardSettings(), EventIds.SettingsUnreadable, true);
+            var settings = CreateFirstSettings();
+            TrySaveSettings(settings);
+            SaveSettingsCopy(settings);
+            return new LoadedSettings(settings, null, false);
         }
 
         /// <summary>Starts the watchers and accepts the applications.</summary>
@@ -287,13 +341,11 @@ namespace TSN.PowerGuard.Service
             if (Interlocked.CompareExchange(ref _state, 1, 0) != 0)
                 return;
             _log.Write(EventIds.WatcherStarted, _serviceVersion);
-            if (_migratedLegacy)
-                _log.Write(EventIds.SettingsMigrated);
-            if (_settingsUnread)
-            {
-                _log.Write(_settingsFromCopy ? EventIds.SettingsCopyUsed : EventIds.SettingsUnreadable, (int)_settingsRetry.TotalSeconds);
+            CheckDataFolder();
+            if (_loaded.EventId != null)
+                _log.Write(_loaded.EventId, (int)_settingsRetry.TotalSeconds);
+            if (_loaded.IsUnread)
                 _settingsTimer.Change(_settingsRetry, _settingsRetry);
-            }
             var powerPause = WatcherStateFile.LoadPowerPause(AppPaths.StateFile, DateTime.Now, _bootTime);
             if (powerPause.HasValue)
                 _monitor.Pause(powerPause.Value, WatcherStateFile.LoadPowerPauseEndsWithPower(AppPaths.StateFile));
@@ -339,6 +391,37 @@ namespace TSN.PowerGuard.Service
                 _internetMonitor.Dispose();
                 _cancellation.Dispose();
             }
+        }
+
+        /// <summary>Restores the original priority of the network adapters if a service that was not stopped normally left it changed. The setup calls it when the program is removed.</summary>
+        public static void RestoreNetwork()
+        {
+            if (!AppPaths.IsCustomData)
+                DataFolder.Protect(AppPaths.DataDirectory);
+            var store = new FileMetricStateStore(AppPaths.StateFile);
+            var adapters = new NetworkAdapters();
+            if (store.TryLoadMetricOverrides(out var records) && records.Count > 0)
+                store.TrySaveMetricOverrides(records.Where(x => !adapters.TryRestoreMetric(x)).ToArray());
+        }
+
+
+
+        private sealed class LoadedSettings
+        {
+            public LoadedSettings(PowerGuardSettings settings, string eventId, bool isUnread)
+            {
+                Settings = settings;
+                EventId = eventId;
+                IsUnread = isUnread;
+            }
+
+
+
+            public PowerGuardSettings Settings { get; }
+            /// <summary>Gets the event that describes how the settings were found, or <see langword="null"/> for the usual case.</summary>
+            public string EventId { get; }
+            /// <summary>Gets a value indicating whether the settings file must be tried again.</summary>
+            public bool IsUnread { get; }
         }
     }
 }

@@ -13,6 +13,7 @@ namespace TSN.PowerGuard.Service
         private const string _powerProfile = "powrprof.dll";
 
         internal const int ActiveSessionState = 0;
+        internal const int DisconnectedSessionState = 4;
         internal const uint UnicodeEnvironment = 0x00000400;
 
 

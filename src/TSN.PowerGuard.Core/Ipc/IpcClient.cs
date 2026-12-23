@@ -30,8 +30,11 @@ namespace TSN.PowerGuard.Ipc
 
 
         private const string _localComputer = ".";
+        private const string _pipePrefix = @"\\.\pipe\";
+        private const uint _busyWaitMilliseconds = 1000;
 
         private static readonly TimeSpan _retryDelay = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan _busyLimit = TimeSpan.FromSeconds(3);
 
         private readonly string _pipeName;
         private readonly CancellationTokenSource _cancellation;
@@ -48,8 +51,22 @@ namespace TSN.PowerGuard.Ipc
 
 
 
+        /// <summary>Connects to the service. While all of its instances are taken for a moment, Windows is asked to wait for the next free one, and another program can still be faster; without a service Windows answers at once.</summary>
         private NamedPipeClientStream TryConnect()
         {
+            var elapsed = Stopwatch.StartNew();
+            while (elapsed.Elapsed < _busyLimit && !_cancellation.IsCancellationRequested && NativeMethods.WaitNamedPipeW(_pipePrefix + _pipeName, _busyWaitMilliseconds))
+            {
+                var stream = TryOpen(out var isBusy);
+                if (stream != null || !isBusy)
+                    return stream;
+            }
+            return null;
+        }
+        /// <param name="isBusy">When the method returns <see langword="null"/>, <see langword="true"/> if another program took the free instance; <see langword="false"/> if the pipe is not that of the service or refuses this user.</param>
+        private NamedPipeClientStream TryOpen(out bool isBusy)
+        {
+            isBusy = false;
             var stream = new NamedPipeClientStream(_localComputer, _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
             try
             {
@@ -61,6 +78,7 @@ namespace TSN.PowerGuard.Ipc
             }
             catch (Exception ex) when (ex is TimeoutException || ex is IOException || ex is UnauthorizedAccessException)
             {
+                isBusy = !(ex is UnauthorizedAccessException);
                 stream.Dispose();
                 return null;
             }

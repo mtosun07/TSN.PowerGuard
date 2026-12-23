@@ -8,7 +8,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using TSN.PowerGuard.Configuration;
-using TSN.PowerGuard.Ipc;
 using TSN.PowerGuard.Monitoring;
 using TSN.PowerGuard.Net;
 
@@ -25,7 +24,7 @@ namespace TSN.PowerGuard.Views
             _session = session;
             _items = new ObservableCollection<DeviceItem>();
             _rows = new List<NetworkRow>();
-            _profilesToAdd = new List<string>();
+            _profilesToAdd = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             _deviceList.ItemsSource = _items;
             LoadFromSettings(session.Settings);
             _session.SettingsChanged += OnSettingsChanged;
@@ -44,25 +43,24 @@ namespace TSN.PowerGuard.Views
         private readonly AppSession _session;
         private readonly ObservableCollection<DeviceItem> _items;
         private readonly List<NetworkRow> _rows;
-        private readonly List<string> _profilesToAdd;
+        /// <summary>The names of the saved Wi-Fi profiles to add to the networks of the internet watcher, and of the network that each of them connects to.</summary>
+        private readonly Dictionary<string, string> _profilesToAdd;
         private NetworkSurvey _survey;
         private bool _surveying;
         private bool _editsAddress;
         private bool _updatingFields;
         private bool _awaitingSave;
         private bool _dirty;
+        private int _changes;
+        private int _sentChanges;
 
         /// <inheritdoc/>
         public bool HasUnsavedChanges => _dirty && !_awaitingSave;
 
 
 
-        private DeviceStatus FindStatus(DeviceItem item) => _session.Settings.Devices.Any(x => string.Equals(x.Id, item.Id, StringComparison.Ordinal) && string.Equals(x.Address, item.Address, StringComparison.OrdinalIgnoreCase)) ? _session.Status?.Devices.FirstOrDefault(x => string.Equals(x.Id, item.Id, StringComparison.Ordinal)) : null;
-        private string GetCurrentAddress(DeviceItem item)
-        {
-            var address = FindStatus(item)?.Address;
-            return string.IsNullOrEmpty(address) ? item.Address : address;
-        }
+        private DeviceStatus FindStatus(DeviceItem item) => _session.FindStatus(item.Id, item.Address);
+        private string GetCurrentAddress(DeviceItem item) => _session.GetCurrentAddress(item.ToModel());
         private async Task SurveyAsync()
         {
             if (_surveying)
@@ -92,8 +90,8 @@ namespace TSN.PowerGuard.Views
         }
         private void ShowParents(DeviceItem selected)
         {
-            var parents = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>(string.Empty, _session.Translator["devices.parentNone"]) };
-            parents.AddRange(_items.Where(x => !string.Equals(x.Id, selected.Id, StringComparison.Ordinal)).Select(x => new KeyValuePair<string, string>(x.Id, x.Name)));
+            var parents = new List<Choice<string>> { new Choice<string>(string.Empty, _session.Translator["devices.parentNone"]) };
+            parents.AddRange(_items.Where(x => !string.Equals(x.Id, selected.Id, StringComparison.Ordinal)).Select(x => new Choice<string>(x.Id, x.Name)));
             _parentCombo.ItemsSource = parents;
             _parentCombo.SelectedValue = selected.ConnectedToDeviceId;
             if (_parentCombo.SelectedIndex < 0)
@@ -101,9 +99,9 @@ namespace TSN.PowerGuard.Views
         }
         private void ShowAdapters(DeviceItem selected)
         {
-            var adapters = _survey == null ? new List<KeyValuePair<string, string>>() : _survey.WiredAdapters.Select(x => new KeyValuePair<string, string>(x.AdapterId, x.Name)).ToList();
+            var adapters = _survey == null ? new List<Choice<string>>() : _survey.WiredAdapters.Select(x => new Choice<string>(x.AdapterId, x.Name)).ToList();
             if (selected.DirectCableAdapterId.Length > 0 && !adapters.Any(x => string.Equals(x.Key, selected.DirectCableAdapterId, StringComparison.OrdinalIgnoreCase)))
-                adapters.Add(new KeyValuePair<string, string>(selected.DirectCableAdapterId, selected.DirectCableAdapterId));
+                adapters.Add(new Choice<string>(selected.DirectCableAdapterId, selected.DirectCableAdapterId));
             _adapterCombo.ItemsSource = adapters;
             _adapterCombo.SelectedIndex = adapters.FindIndex(x => string.Equals(x.Key, selected.DirectCableAdapterId, StringComparison.OrdinalIgnoreCase));
         }
@@ -133,10 +131,10 @@ namespace TSN.PowerGuard.Views
         {
             var translator = _session.Translator;
             var transmitters = _survey?.GetTransmitters(ssid) ?? Array.Empty<WifiBssEntry>();
-            var options = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>(string.Empty, translator["devices.transmitterAny"]) };
-            options.AddRange(transmitters.Select(x => new KeyValuePair<string, string>(x.Bssid, translator.Format(x.Rssi >= _strongSignal ? "devices.transmitterNear" : "devices.transmitterFar", x.Bssid))));
+            var options = new List<Choice<string>> { new Choice<string>(string.Empty, translator["devices.transmitterAny"]) };
+            options.AddRange(transmitters.Select(x => new Choice<string>(x.Bssid, translator.Format(x.Rssi >= _strongSignal ? "devices.transmitterNear" : "devices.transmitterFar", x.Bssid))));
             if (bssid.Length > 0 && !options.Any(x => string.Equals(x.Key, bssid, StringComparison.OrdinalIgnoreCase)))
-                options.Add(new KeyValuePair<string, string>(bssid, translator.Format("devices.transmitterSaved", bssid)));
+                options.Add(new Choice<string>(bssid, translator.Format("devices.transmitterSaved", bssid)));
             var row = new NetworkRow(ssid, options.First(x => string.Equals(x.Key, bssid, StringComparison.OrdinalIgnoreCase)).Key, DescribeNetwork(item, ssid), options, transmitters.Count > 1, isSelected);
             row.PropertyChanged += OnNetworkChanged;
             return row;
@@ -205,6 +203,7 @@ namespace TSN.PowerGuard.Views
         private void MarkChanged()
         {
             _dirty = true;
+            _changes++;
             _saveMessage.Visibility = Visibility.Collapsed;
         }
         private void CommitEditorToItem()
@@ -310,7 +309,8 @@ namespace TSN.PowerGuard.Views
                 Add(new DeviceItem(new PowerDevice(null, _session.Translator.Format("device.defaultName", _items.Count + 1), true, true, string.Empty, null, false, null, false, null)));
             foreach (var device in window.Devices)
                 Add(new DeviceItem(device));
-            _profilesToAdd.AddRange(window.Profiles);
+            foreach (var profile in window.Profiles)
+                _profilesToAdd[profile.Key] = profile.Value;
         }
         private void OnRemoveClick(object sender, RoutedEventArgs e)
         {
@@ -365,17 +365,19 @@ namespace TSN.PowerGuard.Views
         }
         private void OnSaveCompleted(object sender, SaveResultEventArgs e)
         {
-            if (!_awaitingSave)
+            if (!ReferenceEquals(e.Requester, this))
                 return;
             _awaitingSave = false;
             _saveButton.IsEnabled = true;
             var translator = _session.Translator;
             if (e.IsSaved)
             {
-                _dirty = false;
-                _editsAddress = false;
-                _profilesToAdd.Clear();
-                BindSelected(_deviceList.SelectedItem as DeviceItem);
+                _dirty &= _changes != _sentChanges;
+                if (!_dirty)
+                {
+                    _editsAddress = false;
+                    LoadFromSettings(_session.Settings);
+                }
                 var lines = new[] { "✓ " + translator["devices.saveSuccess"] }.Concat(e.Notes.Select(x => "▲ " + translator.Format(x)));
                 ShowSaveMessage(string.Join(Environment.NewLine, lines), e.Notes.Count > 0 ? _attentionBrush : _normalBrush);
             }
@@ -401,14 +403,15 @@ namespace TSN.PowerGuard.Views
             NameUnnamedDevices();
             var copy = PowerGuardSettings.FromJson(_session.Settings.ToJson());
             copy.Devices = GetDevices();
-            copy.Networks = copy.Networks.Concat(_profilesToAdd.Distinct(StringComparer.OrdinalIgnoreCase).Where(x => !copy.Networks.Any(y => string.Equals(y.WifiProfile, x, StringComparison.OrdinalIgnoreCase))).Select(x => new MonitoredNetwork(null, x, NetworkTargetKind.Wifi, x, string.Empty, true))).ToArray();
+            copy.Networks = copy.Networks.Concat(_profilesToAdd.Where(x => copy.Devices.Any(y => y.HasWifi && y.WifiNetworks.Any(z => string.Equals(z.Ssid, x.Value, StringComparison.OrdinalIgnoreCase)))).Select(x => x.Key).Where(x => !copy.Networks.Any(y => string.Equals(y.WifiProfile, x, StringComparison.OrdinalIgnoreCase))).Select(x => new MonitoredNetwork(null, x, NetworkTargetKind.Wifi, x, string.Empty, true))).ToArray();
             _awaitingSave = true;
+            _sentChanges = _changes;
             _saveButton.IsEnabled = false;
-            if (_session.Send(IpcMessage.SaveSettings(copy)))
+            if (_session.Save(this, copy))
                 return true;
             _awaitingSave = false;
             _saveButton.IsEnabled = true;
-            ShowSaveMessage(_session.Translator["status.noService"], _alarmBrush);
+            ShowSaveMessage("✖ " + _session.DescribeUnsent(), _alarmBrush);
             return false;
         }
         /// <inheritdoc/>
@@ -436,7 +439,7 @@ namespace TSN.PowerGuard.Views
 
         private sealed class NetworkRow : INotifyPropertyChanged
         {
-            public NetworkRow(string ssid, string bssid, string hint, IReadOnlyList<KeyValuePair<string, string>> transmitters, bool hasSeveralTransmitters, bool isSelected)
+            public NetworkRow(string ssid, string bssid, string hint, IReadOnlyList<Choice<string>> transmitters, bool hasSeveralTransmitters, bool isSelected)
             {
                 Ssid = ssid;
                 Hint = hint;
@@ -456,7 +459,7 @@ namespace TSN.PowerGuard.Views
 
             public string Ssid { get; }
             public string Hint { get; }
-            public IReadOnlyList<KeyValuePair<string, string>> Transmitters { get; }
+            public IReadOnlyList<Choice<string>> Transmitters { get; }
             public string Bssid
             {
                 get => _bssid;

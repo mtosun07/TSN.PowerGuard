@@ -22,7 +22,7 @@ namespace TSN.PowerGuard.Monitoring
         private const string _powerPauseEndsWithPowerKey = "PowerPauseEndsWithPower";
         private const string _wokenAdaptersKey = "WokenAdapters";
         private const string _metricOverrideKey = "MetricOverride";
-        private const string _temporarySuffix = ".tmp";
+        private const string _metricOverridesKey = "MetricOverrides";
 
         private static readonly TimeSpan _bootTolerance = TimeSpan.FromMinutes(5);
         private static readonly object _gate = new object();
@@ -33,7 +33,7 @@ namespace TSN.PowerGuard.Monitoring
         private static string FormatTime(DateTime time) => time.ToUniversalTime().ToString(_timeFormat, CultureInfo.InvariantCulture);
         private static JsonValue ReadObject(string path)
         {
-            if (!File.Exists(path))
+            if (!File.Exists(path) || !DataFolder.IsFileTrusted(path))
                 return null;
             return JsonValue.TryParse(File.ReadAllText(path, Encoding.UTF8), out var json) && json.IsObject ? json : null;
         }
@@ -52,14 +52,16 @@ namespace TSN.PowerGuard.Monitoring
                 return Array.Empty<WokenAdapterRecord>();
             return json[_wokenAdaptersKey].Items.Where(x => x.IsObject).Select(WokenAdapterRecord.FromJson).Where(x => x != null).Distinct().ToArray();
         }
-        private static void WriteAtomic(string path, DateTime? powerPausedUntil, bool powerPauseEndsWithPower, DateTime? internetPausedUntil, DateTime? bootTime, IReadOnlyList<WokenAdapterRecord> wokenAdapters, MetricOverrideRecord metricOverride)
+        /// <summary>Reads the records of changed priorities. Versions before 2.6.0 kept a single one.</summary>
+        private static MetricOverrideRecord[] ExtractMetrics(JsonValue json) => json == null ? Array.Empty<MetricOverrideRecord>() : (json[_metricOverridesKey]?.Items ?? Array.Empty<JsonValue>()).Concat(new[] { json[_metricOverrideKey] }).Select(MetricOverrideRecord.FromJson).Where(x => x != null).GroupBy(x => x.AdapterId, StringComparer.OrdinalIgnoreCase).Select(x => x.First()).ToArray();
+        private static void WriteAtomic(string path, DateTime? powerPausedUntil, bool powerPauseEndsWithPower, DateTime? internetPausedUntil, DateTime? bootTime, IReadOnlyList<WokenAdapterRecord> wokenAdapters, IReadOnlyList<MetricOverrideRecord> metricOverrides)
         {
             var hasPauses = (powerPausedUntil.HasValue || internetPausedUntil.HasValue) && bootTime.HasValue;
             var hasWoken = wokenAdapters != null && wokenAdapters.Count > 0;
-            var hasMetric = metricOverride != null;
-            if (!hasPauses && !hasWoken && !hasMetric)
+            var hasMetrics = metricOverrides != null && metricOverrides.Count > 0;
+            if (!hasPauses && !hasWoken && !hasMetrics)
             {
-                if (File.Exists(path))
+                if (File.Exists(path) && DataFolder.IsFileTrusted(path))
                     File.Delete(path);
                 return;
             }
@@ -74,16 +76,9 @@ namespace TSN.PowerGuard.Monitoring
                 members.Add(new KeyValuePair<string, JsonValue>(_bootTimeKey, JsonValue.FromString(FormatTime(bootTime.Value))));
             if (hasWoken)
                 members.Add(new KeyValuePair<string, JsonValue>(_wokenAdaptersKey, JsonValue.FromArray(wokenAdapters.Select(x => x.ToJson()))));
-            if (hasMetric)
-                members.Add(new KeyValuePair<string, JsonValue>(_metricOverrideKey, metricOverride.ToJson()));
-            var fullPath = Path.GetFullPath(path);
-            var temporaryPath = fullPath + _temporarySuffix;
-            Directory.CreateDirectory(Path.GetDirectoryName(fullPath));
-            File.WriteAllText(temporaryPath, JsonValue.FromObject(members).ToString(), new UTF8Encoding(false));
-            if (File.Exists(fullPath))
-                File.Replace(temporaryPath, fullPath, null);
-            else
-                File.Move(temporaryPath, fullPath);
+            if (hasMetrics)
+                members.Add(new KeyValuePair<string, JsonValue>(_metricOverridesKey, JsonValue.FromArray(metricOverrides.Select(x => x.ToJson()))));
+            DurableFile.Write(path, JsonValue.FromObject(members).ToString(), new UTF8Encoding(false));
         }
 
         /// <summary>Reads the remaining duration of the power watcher pause.</summary>
@@ -150,8 +145,9 @@ namespace TSN.PowerGuard.Monitoring
         /// <param name="internetPausedUntil">The internet watcher pause end time, or <see langword="null"/>.</param>
         /// <param name="bootTime">The time at which the computer started.</param>
         /// <param name="powerPauseEndsWithPower"><see langword="true"/> if the power watcher pause was given for a false alarm and ends when mains power is confirmed again.</param>
+        /// <returns><see langword="true"/> if the file was written; otherwise <see langword="false"/>.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="path"/> is <see langword="null"/>.</exception>
-        public static void SavePauses(string path, DateTime? powerPausedUntil, DateTime? internetPausedUntil, DateTime bootTime, bool powerPauseEndsWithPower = false)
+        public static bool SavePauses(string path, DateTime? powerPausedUntil, DateTime? internetPausedUntil, DateTime bootTime, bool powerPauseEndsWithPower = false)
         {
             if (path == null)
                 throw new ArgumentNullException(nameof(path));
@@ -160,11 +156,12 @@ namespace TSN.PowerGuard.Monitoring
                 {
                     var existing = ReadObject(path);
                     var woken = ExtractWoken(existing);
-                    var metric = existing != null ? MetricOverrideRecord.FromJson(existing[_metricOverrideKey]) : null;
-                    WriteAtomic(path, powerPausedUntil, powerPauseEndsWithPower, internetPausedUntil, bootTime, woken, metric);
+                    WriteAtomic(path, powerPausedUntil, powerPauseEndsWithPower, internetPausedUntil, bootTime, woken, ExtractMetrics(existing));
+                    return true;
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
+                    return false;
                 }
         }
         /// <summary>Loads any woken adapter records persisted in the state file.</summary>
@@ -200,44 +197,46 @@ namespace TSN.PowerGuard.Monitoring
                     var powerPause = existing != null ? ToTime(existing[_powerPausedUntilKey]) ?? ToTime(existing[_legacyPausedUntilKey]) : (DateTime?)null;
                     var internetPause = existing != null ? ToTime(existing[_internetPausedUntilKey]) : (DateTime?)null;
                     var bootTime = existing != null ? ToTime(existing[_bootTimeKey]) : (DateTime?)null;
-                    var metric = existing != null ? MetricOverrideRecord.FromJson(existing[_metricOverrideKey]) : null;
-                    WriteAtomic(path, powerPause, EndsWithPower(existing), internetPause, bootTime, adapters, metric);
+                    WriteAtomic(path, powerPause, EndsWithPower(existing), internetPause, bootTime, adapters, ExtractMetrics(existing));
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
                 }
         }
-        /// <summary>Loads any persisted temporary adapter metric override from the state file.</summary>
+        /// <summary>Reads the original priorities of the adapters whose priority is changed temporarily.</summary>
         /// <param name="path">The path of the state file.</param>
-        /// <returns>The persisted override record, or <see langword="null"/>.</returns>
+        /// <param name="records">When the method returns <see langword="true"/>, the persisted records.</param>
+        /// <returns><see langword="false"/> if the file exists but could not be opened, or its folder is not used; otherwise <see langword="true"/>.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="path"/> is <see langword="null"/>.</exception>
-        public static MetricOverrideRecord LoadMetricOverride(string path)
+        public static bool TryLoadMetricOverrides(string path, out IReadOnlyList<MetricOverrideRecord> records)
         {
             if (path == null)
                 throw new ArgumentNullException(nameof(path));
+            records = Array.Empty<MetricOverrideRecord>();
+            if (!DataFolder.IsFileTrusted(path))
+                return false;
             lock (_gate)
                 try
                 {
-                    var existing = ReadObject(path);
-                    return existing != null ? MetricOverrideRecord.FromJson(existing[_metricOverrideKey]) : null;
+                    records = ExtractMetrics(ReadObject(path));
+                    return true;
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
-                    return null;
+                    return false;
                 }
         }
-        /// <summary>Saves the temporary adapter metric override while preserving pause deadlines and woken adapter records.</summary>
+        /// <summary>Saves the original priorities of the adapters whose priority is changed temporarily while preserving pause deadlines and woken adapter records.</summary>
         /// <param name="path">The path of the state file.</param>
-        /// <param name="record">The override record to persist.</param>
-        /// <exception cref="ArgumentNullException"><paramref name="path"/> or <paramref name="record"/> is <see langword="null"/>.</exception>
-        public static void SaveMetricOverride(string path, MetricOverrideRecord record) => SaveMetricOverrideCore(path ?? throw new ArgumentNullException(nameof(path)), record ?? throw new ArgumentNullException(nameof(record)));
-        /// <summary>Clears any temporary adapter metric override while preserving pause deadlines and woken adapter records.</summary>
-        /// <param name="path">The path of the state file.</param>
-        /// <exception cref="ArgumentNullException"><paramref name="path"/> is <see langword="null"/>.</exception>
-        public static void ClearMetricOverride(string path) => SaveMetricOverrideCore(path ?? throw new ArgumentNullException(nameof(path)), null);
-
-        private static void SaveMetricOverrideCore(string path, MetricOverrideRecord record)
+        /// <param name="records">The records to persist; none to clear them.</param>
+        /// <returns><see langword="true"/> if the file was written; otherwise <see langword="false"/>.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="path"/> or <paramref name="records"/> is <see langword="null"/>.</exception>
+        public static bool TrySaveMetricOverrides(string path, IReadOnlyList<MetricOverrideRecord> records)
         {
+            if (path == null)
+                throw new ArgumentNullException(nameof(path));
+            if (records == null)
+                throw new ArgumentNullException(nameof(records));
             lock (_gate)
                 try
                 {
@@ -245,11 +244,12 @@ namespace TSN.PowerGuard.Monitoring
                     var powerPause = existing != null ? ToTime(existing[_powerPausedUntilKey]) ?? ToTime(existing[_legacyPausedUntilKey]) : (DateTime?)null;
                     var internetPause = existing != null ? ToTime(existing[_internetPausedUntilKey]) : (DateTime?)null;
                     var bootTime = existing != null ? ToTime(existing[_bootTimeKey]) : (DateTime?)null;
-                    var woken = ExtractWoken(existing);
-                    WriteAtomic(path, powerPause, EndsWithPower(existing), internetPause, bootTime, woken, record);
+                    WriteAtomic(path, powerPause, EndsWithPower(existing), internetPause, bootTime, ExtractWoken(existing), records);
+                    return true;
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
+                    return false;
                 }
         }
     }
@@ -289,14 +289,8 @@ namespace TSN.PowerGuard.Monitoring
 
 
         /// <inheritdoc/>
-        public MetricOverrideRecord LoadMetricOverride() => WatcherStateFile.LoadMetricOverride(_path);
+        public bool TryLoadMetricOverrides(out IReadOnlyList<MetricOverrideRecord> records) => WatcherStateFile.TryLoadMetricOverrides(_path, out records);
         /// <inheritdoc/>
-        public void SaveMetricOverride(MetricOverrideRecord record)
-        {
-            if (record == null)
-                WatcherStateFile.ClearMetricOverride(_path);
-            else
-                WatcherStateFile.SaveMetricOverride(_path, record);
-        }
+        public bool TrySaveMetricOverrides(IReadOnlyList<MetricOverrideRecord> records) => WatcherStateFile.TrySaveMetricOverrides(_path, records);
     }
 }

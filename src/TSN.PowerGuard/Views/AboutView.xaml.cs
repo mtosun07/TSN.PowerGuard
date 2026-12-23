@@ -52,6 +52,8 @@ namespace TSN.PowerGuard.Views
         private ReleaseAssetInfo _pendingRelease;
         private VerifiedSetup _verifiedSetup;
         private string _lastUpdateFailure;
+        /// <summary>Set from the start of a download until it fails or the setup has ended, also when the window is closed and opened again meanwhile. A second setup must not start beside the first.</summary>
+        private static bool _installing;
 
 
 
@@ -69,8 +71,8 @@ namespace TSN.PowerGuard.Views
         private void UpdateInstallButtonAvailability()
         {
             var outageActive = IsOutageActive();
-            _installUpdateButton.IsEnabled = _pendingRelease != null && !outageActive && _updateTermsAccepted.IsChecked == true;
-            if (_pendingRelease != null && outageActive)
+            _installUpdateButton.IsEnabled = !_installing && _pendingRelease != null && !outageActive && _updateTermsAccepted.IsChecked == true;
+            if (!_installing && _pendingRelease != null && outageActive)
                 ShowUpdateStatus("▲ " + _session.Translator["settings.updateBlockedOutage"], _attentionBrush);
         }
         private void ShowUpdateStatus(string text, string brushKey)
@@ -168,7 +170,7 @@ namespace TSN.PowerGuard.Views
         /// <summary>Looks for a new version, as the button of the update card does.</summary>
         public async void CheckForUpdates()
         {
-            if (!_checkUpdatesButton.IsEnabled || !_session.CanChange)
+            if (_installing || !_checkUpdatesButton.IsEnabled || !_session.CanChange)
                 return;
             _updateCancellation?.Cancel();
             _updateCancellation?.Dispose();
@@ -221,7 +223,7 @@ namespace TSN.PowerGuard.Views
         }
         private async void OnInstallUpdateClick(object sender, RoutedEventArgs e)
         {
-            if (_pendingRelease == null || _updateTermsAccepted.IsChecked != true || !_session.CanChange)
+            if (_installing || _pendingRelease == null || _updateTermsAccepted.IsChecked != true || !_session.CanChange)
                 return;
             if (IsOutageActive())
             {
@@ -233,6 +235,7 @@ namespace TSN.PowerGuard.Views
             _updateCancellation = new CancellationTokenSource();
             var token = _updateCancellation.Token;
             var translator = _session.Translator;
+            _installing = true;
             _checkUpdatesButton.IsEnabled = false;
             _installUpdateButton.IsEnabled = false;
             ShowUpdateStatus(translator.Format("settings.updateDownloading", _pendingRelease.AssetName), _attentionBrush);
@@ -252,8 +255,9 @@ namespace TSN.PowerGuard.Views
                 else
                 {
                     _verifiedSetup = setup;
-                    setup.Launch();
+                    var setupEnd = setup.Launch();
                     ShowUpdateStatus("✓ " + translator["settings.updateVerified"], _normalBrush);
+                    await setupEnd.ConfigureAwait(true);
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -265,6 +269,7 @@ namespace TSN.PowerGuard.Views
             }
             finally
             {
+                _installing = false;
                 _checkUpdatesButton.IsEnabled = true;
                 UpdateInstallButtonAvailability();
             }

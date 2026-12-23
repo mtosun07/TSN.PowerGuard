@@ -7,7 +7,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using TSN.PowerGuard.Configuration;
-using TSN.PowerGuard.Ipc;
 using TSN.PowerGuard.Monitoring;
 using TSN.PowerGuard.Net;
 
@@ -41,14 +40,17 @@ namespace TSN.PowerGuard.Views
         private const int _totalSteps = 3;
         private const int _secondsPerMinute = 60;
 
+        private static readonly SettingDefinition _upsRuntime = SettingCatalog.All.First(x => string.Equals(x.Key, nameof(PowerGuardSettings.UpsRuntimeSeconds), StringComparison.Ordinal));
+
         private readonly AppSession _session;
         private readonly DevicePicker _picker;
         private readonly List<NetworkChoice> _networkChoices;
         private readonly ObservableCollection<VerifyRow> _verifyRows;
         private IReadOnlyList<PowerDevice> _devices;
         private IReadOnlyList<string> _preferredProfiles = Array.Empty<string>();
+        private string _shownUpsMinutes;
         private int _step = 1;
-        private bool _awaitingSave;
+        private bool _isSkipping;
 
 
 
@@ -78,7 +80,8 @@ namespace TSN.PowerGuard.Views
         private void ShowSavedValues()
         {
             var existing = _session.Settings;
-            _wizardUpsMinutes.Text = Math.Max(1, (int)Math.Round(existing.UpsRuntimeSeconds / (double)_secondsPerMinute)).ToString(CultureInfo.InvariantCulture);
+            _shownUpsMinutes = Math.Max(1, existing.UpsRuntimeSeconds / _secondsPerMinute).ToString(CultureInfo.InvariantCulture);
+            _wizardUpsMinutes.Text = _shownUpsMinutes;
             _wizardNotifyRadio.IsChecked = !existing.InternetSwitchEnabled;
             _wizardSwitchRadio.IsChecked = existing.InternetSwitchEnabled;
             _wizardFastRadio.IsChecked = existing.TimingPreset == TimingPreset.Fast;
@@ -97,24 +100,28 @@ namespace TSN.PowerGuard.Views
             if (_step == _totalSteps)
                 BuildVerificationRows();
         }
+        /// <summary>Gets the chosen devices that are not saved yet. After a save whose answer was lost, the settings can already contain them.</summary>
+        private IEnumerable<PowerDevice> GetNewDevices() => _devices.Where(x => !_session.Settings.Devices.Any(y => string.Equals(x.Id, y.Id, StringComparison.Ordinal)));
+        private static bool IsSameTarget(MonitoredNetwork first, MonitoredNetwork second) => first.Kind == second.Kind && string.Equals(first.Kind == NetworkTargetKind.Wifi ? first.WifiProfile : first.AdapterId, second.Kind == NetworkTargetKind.Wifi ? second.WifiProfile : second.AdapterId, StringComparison.OrdinalIgnoreCase);
         private void BuildVerificationRows()
         {
             _verifyRows.Clear();
             var translator = _session.Translator;
             var notTested = translator["wizard.notTested"];
-            foreach (var device in _session.Settings.Devices.Concat(_devices).Where(x => x.IsMonitored))
-                _verifyRows.Add(new VerifyRow(device.Name, string.Join(", ", new[] { device.HasPing ? device.Address : null }.Concat(device.HasWifi ? device.WifiNetworks.Select(x => x.Ssid) : Enumerable.Empty<string>()).Concat(new[] { device.HasDirectCable ? translator["status.signalDirectCable"] : null }).Where(x => !string.IsNullOrEmpty(x))), notTested, device, null));
+            foreach (var device in _session.Settings.Devices.Concat(GetNewDevices()).Where(x => x.IsMonitored))
+                _verifyRows.Add(new VerifyRow(device.Name, string.Join(", ", new[] { device.HasPing ? _session.GetCurrentAddress(device) : null }.Concat(device.HasWifi ? device.WifiNetworks.Select(x => x.Ssid) : Enumerable.Empty<string>()).Concat(new[] { device.HasDirectCable ? translator["status.signalDirectCable"] : null }).Where(x => !string.IsNullOrEmpty(x))), notTested, device, null));
             _verifyRows.Add(new VerifyRow(translator["home.internetCardTitle"], string.Join(", ", _session.Settings.InternetProbeAddresses), notTested, null, _session.Settings.InternetProbeAddresses.ToArray()));
         }
+        private bool TryGetUpsMinutes(out int minutes) => int.TryParse(_wizardUpsMinutes.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out minutes) && minutes >= 1 && minutes <= _upsRuntime.Maximum / _secondsPerMinute;
         private PowerGuardSettings BuildDraftSettings()
         {
             var settings = PowerGuardSettings.FromJson(_session.Settings.ToJson());
             settings.WizardCompleted = true;
-            settings.Devices = settings.Devices.Concat(_devices).ToArray();
-            settings.Networks = settings.Networks.Concat(_networkChoices.Where(x => x.CanSelect && x.IsSelected).OrderBy(x => x.Network.Kind == NetworkTargetKind.Wifi && _preferredProfiles.Contains(x.Network.WifiProfile, StringComparer.OrdinalIgnoreCase) ? 0 : 1).Select(x => x.Network)).ToArray();
+            settings.Devices = settings.Devices.Concat(GetNewDevices()).ToArray();
+            settings.Networks = settings.Networks.Concat(_networkChoices.Where(x => x.CanSelect && x.IsSelected && !settings.Networks.Any(y => IsSameTarget(x.Network, y))).OrderBy(x => x.Network.Kind == NetworkTargetKind.Wifi && _preferredProfiles.Contains(x.Network.WifiProfile, StringComparer.OrdinalIgnoreCase) ? 0 : 1).Select(x => x.Network)).ToArray();
             settings.InternetSwitchEnabled = _wizardSwitchRadio.IsChecked == true;
-            if (int.TryParse(_wizardUpsMinutes.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes))
-                settings.UpsRuntimeSeconds = Math.Max(1, minutes) * _secondsPerMinute;
+            if (!string.Equals(_wizardUpsMinutes.Text.Trim(), _shownUpsMinutes, StringComparison.Ordinal) && TryGetUpsMinutes(out var minutes))
+                settings.UpsRuntimeSeconds = minutes * _secondsPerMinute;
             if (_wizardFastRadio.IsChecked == true)
                 settings.TimingPreset = TimingPreset.Fast;
             else if (_wizardBalancedRadio.IsChecked == true)
@@ -135,7 +142,7 @@ namespace TSN.PowerGuard.Views
         {
             var previous = _preferredProfiles;
             _devices = _picker.CreateDevices();
-            _preferredProfiles = _picker.AddsNetworks ? _picker.FindSavedProfiles(_session.Settings.Devices.Concat(_devices).ToArray()) : Array.Empty<string>();
+            _preferredProfiles = _picker.AddsNetworks ? _picker.FindSavedProfiles(_session.Settings.Devices.Concat(_devices).ToArray()).Select(x => x.Key).ToArray() : Array.Empty<string>();
             foreach (var choice in _networkChoices.Where(x => x.CanSelect && x.Network.Kind == NetworkTargetKind.Wifi))
                 if (_preferredProfiles.Contains(choice.Network.WifiProfile, StringComparer.OrdinalIgnoreCase))
                     choice.IsSelected = true;
@@ -160,11 +167,15 @@ namespace TSN.PowerGuard.Views
             var timeout = _session.Settings.PingTimeoutMs;
             try
             {
-                foreach (var row in _verifyRows)
+                foreach (var row in _verifyRows.ToArray())
                 {
+                    if (!_verifyRows.Contains(row))
+                        return;
+                    var address = row.Device == null ? null : _session.GetCurrentAddress(row.Device);
                     row.Result = translator["devices.testing"];
-                    var found = await Task.Run(() => CheckRowAsync(row, timeout)).ConfigureAwait(true);
-                    row.Result = found != null ? "\u2713 " + translator.Format("wizard.ok", found) : "\u2716 " + translator["wizard.fail"];
+                    var found = await Task.Run(() => CheckRowAsync(row, address, timeout)).ConfigureAwait(true);
+                    var isOther = found != null && row.Device != null && string.Equals(found, address, StringComparison.OrdinalIgnoreCase) && _session.FindStatus(row.Device.Id, row.Device.Address)?.OtherDeviceAnswers == true;
+                    row.Result = isOther ? StatusFormatter.GetSymbol(StatusLevel.Attention) + " " + translator.Format("devices.addressTaken", address) : found != null ? "\u2713 " + translator.Format("wizard.ok", found) : "\u2716 " + translator["wizard.fail"];
                 }
             }
             finally
@@ -172,25 +183,35 @@ namespace TSN.PowerGuard.Views
                 _testNowButton.IsEnabled = true;
             }
         }
-        private void OnFinishClick(object sender, RoutedEventArgs e) => SubmitAndClose(BuildDraftSettings());
+        private void OnFinishClick(object sender, RoutedEventArgs e)
+        {
+            var translator = _session.Translator;
+            if (TryGetUpsMinutes(out _))
+                SubmitAndClose(BuildDraftSettings());
+            else
+                ShowError(translator.Format("settings.invalidNumber", translator["settings.upsRuntimeName"], 1, _upsRuntime.Maximum / _secondsPerMinute));
+        }
         private void OnSkipClick(object sender, RoutedEventArgs e)
         {
             var copy = PowerGuardSettings.FromJson(_session.Settings.ToJson());
             copy.WizardCompleted = true;
+            _isSkipping = true;
             SubmitAndClose(copy);
         }
         private void SubmitAndClose(PowerGuardSettings settings)
         {
-            _awaitingSave = true;
             _finishButton.IsEnabled = false;
             _skipButton.IsEnabled = false;
-            if (!_session.Send(IpcMessage.SaveSettings(settings)))
+            if (_session.Save(this, settings))
+                return;
+            if (_isSkipping)
             {
-                _awaitingSave = false;
-                _finishButton.IsEnabled = true;
-                _skipButton.IsEnabled = true;
-                ShowError(_session.Translator["status.noService"]);
+                Close();
+                return;
             }
+            _finishButton.IsEnabled = true;
+            _skipButton.IsEnabled = true;
+            ShowError(_session.DescribeUnsent());
         }
         private void ShowError(string text)
         {
@@ -199,21 +220,20 @@ namespace TSN.PowerGuard.Views
         }
         private void OnSaveCompleted(object sender, SaveResultEventArgs e)
         {
-            if (!_awaitingSave)
+            if (!ReferenceEquals(e.Requester, this))
                 return;
-            _awaitingSave = false;
             _finishButton.IsEnabled = true;
             _skipButton.IsEnabled = true;
-            if (e.IsSaved)
+            if (e.IsSaved || _isSkipping)
                 Close();
             else
                 ShowError(string.Join(" ", e.Errors.Select(x => _session.Translator.Format(x))));
         }
 
-        private static async Task<string> CheckRowAsync(VerifyRow row, int timeoutMs)
+        private static async Task<string> CheckRowAsync(VerifyRow row, string address, int timeoutMs)
         {
             if (row.Device != null)
-                return await DeviceTester.TestAsync(row.Device, row.Device.Address, timeoutMs).ConfigureAwait(false);
+                return await DeviceTester.TestAsync(row.Device, address, timeoutMs).ConfigureAwait(false);
             var results = new Pinger().Ping(row.ProbeAddresses, timeoutMs, 1);
             for (var i = 0; i < results.Count; i++)
                 if (results[i])

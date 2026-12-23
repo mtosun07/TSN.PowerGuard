@@ -58,6 +58,7 @@ namespace TSN.PowerGuard.Monitoring
             _missingDevices = new HashSet<string>(StringComparer.Ordinal);
             _otherDeviceLogged = new HashSet<string>(StringComparer.Ordinal);
             _wokenAdapters = new List<WokenAdapterRecord>();
+            _wakesTried = new HashSet<WokenAdapterRecord>();
             _devices = Array.Empty<DeviceStatus>();
             _stateArgument = string.Empty;
             _unassignedWifiName = string.Empty;
@@ -72,6 +73,8 @@ namespace TSN.PowerGuard.Monitoring
         private const int _maximumPauseMinutes = 10080;
         private const int _missesBeforeSweep = 2;
         private const int _negativeChecksBeforeLog = 2;
+        /// <summary>The number of times the watcher tries to close a connection it opened. Afterwards the connection is left as it is, for example because its adapter was removed.</summary>
+        private const int _maximumRestoreAttempts = 30;
         private const string _nameSeparator = ", ";
         private const string _timeFormat = "HH:mm:ss";
 
@@ -85,6 +88,8 @@ namespace TSN.PowerGuard.Monitoring
         private static readonly TimeSpan _earliestFinalWarning = TimeSpan.FromSeconds(10);
         private static readonly TimeSpan _shutdownGrace = TimeSpan.FromSeconds(120);
         private static readonly TimeSpan _failedShutdownRetry = TimeSpan.FromSeconds(30);
+        /// <summary>The time a step may take on top of the poll interval. A longer gap between two steps means that the computer slept.</summary>
+        private static readonly TimeSpan _longestStep = TimeSpan.FromSeconds(60);
         private static readonly TimeSpan _errorRetry = TimeSpan.FromSeconds(10);
         private static readonly TimeSpan _deferredScanRetry = TimeSpan.FromSeconds(1);
         private static readonly TimeSpan _outagePoll = TimeSpan.FromSeconds(3);
@@ -106,6 +111,7 @@ namespace TSN.PowerGuard.Monitoring
         private readonly HashSet<string> _missingDevices;
         private readonly HashSet<string> _otherDeviceLogged;
         private readonly List<WokenAdapterRecord> _wokenAdapters;
+        private readonly HashSet<WokenAdapterRecord> _wakesTried;
         private PowerGuardSettings _settings;
         private volatile MonitorStatus _status;
         private DeviceStatus[] _devices;
@@ -135,12 +141,20 @@ namespace TSN.PowerGuard.Monitoring
         private bool _wifiConfirmedOnly;
         private bool _keptOpenLogged;
         private bool _wakeAttemptedInCycle;
+        private bool _onOtherNetwork;
+        private bool _isLinkSeen;
+        private bool _isLinkConfirmed;
+        private bool _isOutageMeasured;
+        private bool _isNotTestable;
+        private bool _isWakeFailed;
+        private int _restoreAttempts;
         private bool _pauseEndsWithPower;
         private volatile bool _publishedPauseEndsWithPower;
         private bool _retryShutdown;
         private string _lastError;
         private CheckPhase _checkPhase;
         private TimeSpan _shutdownWait;
+        private TimeSpan _lastStep;
         private TimeSpan _armFrom;
         private TimeSpan _phaseReadyAt;
         private DateTime _scanStartedUtc;
@@ -158,7 +172,7 @@ namespace TSN.PowerGuard.Monitoring
         public event EventHandler StatusChanged;
 
         private TimeSpan PollInterval => TimeSpan.FromSeconds(_settings.PollSeconds);
-        private MonitorState PendingState => _warningDeadline.HasValue ? MonitorState.Warning : _downSince.HasValue ? MonitorState.AllDown : _armed ? MonitorState.Checking : _unknownNetworkName.Length > 0 ? MonitorState.UnknownNetwork : MonitorState.Arming;
+        private MonitorState PendingState => _warningDeadline.HasValue ? MonitorState.Warning : _downSince.HasValue ? MonitorState.AllDown : _isNotTestable ? MonitorState.NotTestable : _armed ? MonitorState.Checking : _unknownNetworkName.Length > 0 ? MonitorState.UnknownNetwork : MonitorState.Arming;
         /// <summary>Gets the latest snapshot of the watcher.</summary>
         public MonitorStatus Status => _status;
         /// <summary>Gets whether the current pause was given for a false alarm and therefore ends as soon as a watched device confirms mains power again. Updated together with <see cref="Status"/>.</summary>
@@ -174,7 +188,11 @@ namespace TSN.PowerGuard.Monitoring
         private void ResetOutage(bool keepOrigin = false)
         {
             if (!keepOrigin)
+            {
                 _outageOrigin = null;
+                _isOutageMeasured = false;
+                _wakesTried.Clear();
+            }
             _suspectSince = null;
             _downSince = null;
             _warningDeadline = null;
@@ -205,29 +223,45 @@ namespace TSN.PowerGuard.Monitoring
                 _stateStore.SaveWokenAdapters(Array.Empty<WokenAdapterRecord>());
             }
         }
+        /// <summary>Closes the connections that the watcher opened. A record is kept until its connection is closed, so that it is tried again at the next confirmed check.</summary>
         private bool RestoreWokenAdaptersCore()
         {
             if (_wokenAdapters.Count == 0)
                 return false;
             var wifiAdapters = _wifi.GetAdapters();
             var physicalAdapters = _adapters.GetPhysicalAdapters();
+            var closed = new List<WokenAdapterRecord>();
             var changed = false;
             foreach (var record in _wokenAdapters)
                 if (record.Kind == WokenTargetKind.WifiRadio && Guid.TryParse(record.AdapterId, out var interfaceId))
                 {
                     var current = wifiAdapters.FirstOrDefault(x => x.InterfaceId == interfaceId);
-                    if (current != null && current.SoftwareRadioOn && _wifi.SetSoftwareRadio(interfaceId, false))
-                        changed = true;
+                    if (current == null || (current.SoftwareRadioOn && !_wifi.SetSoftwareRadio(interfaceId, false)))
+                        continue;
+                    changed |= current.SoftwareRadioOn;
+                    closed.Add(record);
                 }
-                else if (record.Kind == WokenTargetKind.AdapterEnable)
+                else
                 {
                     var current = physicalAdapters.FirstOrDefault(x => string.Equals(x.AdapterId, record.AdapterId, StringComparison.OrdinalIgnoreCase));
-                    if (current != null && current.IsEnabled && _adapters.SetAdapterEnabled(record.AdapterId, false))
-                        changed = true;
+                    if (current == null || (current.IsEnabled && !_adapters.SetAdapterEnabled(record.AdapterId, false)))
+                        continue;
+                    changed |= current.IsEnabled;
+                    closed.Add(record);
                 }
-            _wokenAdapters.Clear();
             _keptOpenLogged = false;
-            _stateStore.SaveWokenAdapters(Array.Empty<WokenAdapterRecord>());
+            if (closed.Count < _wokenAdapters.Count && ++_restoreAttempts < _maximumRestoreAttempts)
+            {
+                if (closed.Count == 0)
+                    return false;
+                _wokenAdapters.RemoveAll(closed.Contains);
+            }
+            else
+            {
+                _restoreAttempts = 0;
+                _wokenAdapters.Clear();
+            }
+            _stateStore.SaveWokenAdapters(_wokenAdapters);
             return changed;
         }
         private void UpdatePause(TimeSpan now)
@@ -240,6 +274,7 @@ namespace TSN.PowerGuard.Monitoring
             {
                 _wasPaused = false;
                 _pauseEndsWithPower = false;
+                _outageOrigin = _outageOrigin ?? (_outageLogged ? _downSince : null);
                 ResetOutage(true);
             }
         }
@@ -249,9 +284,8 @@ namespace TSN.PowerGuard.Monitoring
             if (falseAlarm)
             {
                 _log.Write(EventIds.Paused);
-                var origin = _outageOrigin ?? (_outageLogged ? _downSince : null);
-                ResetOutage();
-                _outageOrigin = origin;
+                _outageOrigin = _outageOrigin ?? (_outageLogged ? _downSince : null);
+                ResetOutage(true);
             }
             if (_settings.RestoreWokenAdapters && _wokenAdapters.Count > 0 && RestoreWokenAdaptersCore())
                 _log.Write(EventIds.AdaptersRestored);
@@ -289,6 +323,8 @@ namespace TSN.PowerGuard.Monitoring
             _armed = false;
             _armFrom = now;
             _wifiConfirmedOnly = false;
+            _isLinkConfirmed = false;
+            _isNotTestable = false;
             if (_settings.PowerWatcherEnabled)
                 _log.Write(EventIds.SystemResumed, _settings.ArmAfterSeconds);
         }
@@ -298,7 +334,7 @@ namespace TSN.PowerGuard.Monitoring
             TimeSpan? finalAt = null;
             if (_settings.ForceShutdownAtUpsLimit && !_finalStopped)
             {
-                var start = _downSince ?? now;
+                var start = _outageOrigin ?? _downSince ?? now;
                 forceAt = Later(start + TimeSpan.FromSeconds(_settings.UpsRuntimeSeconds - _settings.UpsLimitMarginSeconds), now + _earliestForcedShutdown);
                 finalAt = Later(forceAt.Value - TimeSpan.FromSeconds(_settings.WarningSeconds), now + _earliestFinalWarning);
             }
@@ -324,6 +360,18 @@ namespace TSN.PowerGuard.Monitoring
                 _status = _status.WithUnassignedWifi(_unassignedWifiName, _suggestedDeviceId);
             _publishedPauseEndsWithPower = _pauseUntil.HasValue && _pauseEndsWithPower;
             StatusChanged?.Invoke(this, EventArgs.Empty);
+        }
+        /// <summary>Publishes the status without letting a failure of a receiver stop the shutdown that follows.</summary>
+        private void TryPublish()
+        {
+            try
+            {
+                Publish();
+            }
+            catch (Exception ex) when (!(ex is OutOfMemoryException))
+            {
+                _log.Write(EventIds.PowerWatcherError, ex.GetType().Name + ": " + ex.Message);
+            }
         }
         /// <summary>Determines whether a device could be checked now. A wired connection counts while the Wi-Fi of the computer is turned off only if the devices are, or were, reached through it.</summary>
         private bool HasAnyUsablePhysicalChannel(IReadOnlyList<PowerDevice> devices, IReadOnlyList<PhysicalAdapterInfo> physicalAdapters, IReadOnlyList<WifiAdapterState> wifiAdapters)
@@ -368,26 +416,24 @@ namespace TSN.PowerGuard.Monitoring
                         targets.Add(new WokenAdapterRecord(wifi.InterfaceId.ToString("D"), WokenTargetKind.WifiRadio));
             if (targets.Count == 0)
                 return false;
-            foreach (var target in targets)
-                if (!_wokenAdapters.Contains(target))
-                    _wokenAdapters.Add(target);
+            var added = targets.Where(x => !_wokenAdapters.Contains(x)).ToArray();
+            _wokenAdapters.AddRange(added);
             _stateStore.SaveWokenAdapters(_wokenAdapters);
-            _log.Write(EventIds.WakingAdapters);
-            var openedAny = false;
+            var isNew = false;
             foreach (var target in targets)
-                if (target.Kind == WokenTargetKind.AdapterEnable)
-                {
-                    if (_adapters.SetAdapterEnabled(target.AdapterId, true))
-                        openedAny = true;
-                }
-                else if (Guid.TryParse(target.AdapterId, out var id) && _wifi.SetSoftwareRadio(id, true))
-                {
-                    openedAny = true;
-                }
-            if (!openedAny)
+                isNew |= _wakesTried.Add(target);
+            if (isNew)
+                _log.Write(EventIds.WakingAdapters);
+            var opened = targets.Where(TryOpen).ToArray();
+            var notOpened = added.Except(opened).ToArray();
+            if (notOpened.Length > 0)
             {
-                _wokenAdapters.Clear();
-                _stateStore.SaveWokenAdapters(Array.Empty<WokenAdapterRecord>());
+                _wokenAdapters.RemoveAll(notOpened.Contains);
+                _stateStore.SaveWokenAdapters(_wokenAdapters);
+            }
+            _isWakeFailed = opened.Length == 0;
+            if (_isWakeFailed)
+            {
                 _lastWakeCheck = now;
                 return false;
             }
@@ -401,6 +447,7 @@ namespace TSN.PowerGuard.Monitoring
             _phaseReadyAt = now + _wakeSettle;
             return true;
         }
+        private bool TryOpen(WokenAdapterRecord target) => target.Kind == WokenTargetKind.AdapterEnable ? _adapters.SetAdapterEnabled(target.AdapterId, true) : Guid.TryParse(target.AdapterId, out var id) && _wifi.SetSoftwareRadio(id, true);
         private LocalConnection DescribeConnection(string adapterId, IReadOnlyList<WifiAdapterState> wifiAdapters, IReadOnlyList<ArpNeighborInfo> neighbors)
         {
             var wifi = Guid.TryParse(adapterId, out var id) ? wifiAdapters.FirstOrDefault(x => x.InterfaceId == id && x.IsConnected) : null;
@@ -510,14 +557,15 @@ namespace TSN.PowerGuard.Monitoring
             foreach (var check in checks)
                 CheckCable(check, physicalAdapters);
             CheckAddresses(checks, wifiAdapters, _clock.Elapsed);
-            var isAway = checks.Any(x => x.IsAway);
+            _onOtherNetwork = checks.Any(x => x.IsAway) || (_unknownNetworkName.Length > 0 && !_identities.IsHomeNetwork(_unknownNetworkName, _settings));
             foreach (var check in checks.Where(x => x.Signal == DeviceSignalKind.None))
             {
                 var device = check.Device;
-                if (device.HasPing && string.IsNullOrEmpty(check.Route) && !device.HasWifi && !isAway && HasAnyUsablePhysicalChannel(new[] { device }, physicalAdapters, wifiAdapters))
+                if (device.HasPing && string.IsNullOrEmpty(check.Route) && !device.HasWifi && !_onOtherNetwork && HasAnyUsablePhysicalChannel(new[] { device }, physicalAdapters, wifiAdapters))
                     check.IsTested = true;
                 CheckWifi(check, wifiAdapters, freshBss, wifiScanTested);
             }
+            _isLinkSeen = checks.Any(x => x.IsLinked);
             foreach (var check in checks.Where(x => x.OtherDeviceAnswers))
                 if (_otherDeviceLogged.Add(check.Device.Id))
                     _log.Write(EventIds.OtherDeviceAtAddress, check.Device.Name, check.Address);
@@ -528,6 +576,8 @@ namespace TSN.PowerGuard.Monitoring
             ResetOutage();
             _devices = Array.Empty<DeviceStatus>();
             _unassignedWifiName = string.Empty;
+            _isLinkConfirmed = false;
+            _isNotTestable = false;
             _state = state;
             return PollInterval;
         }
@@ -547,7 +597,7 @@ namespace TSN.PowerGuard.Monitoring
             _shutdownRequestedAt = now;
             _shutdownWait = _shutdownGrace;
             _state = MonitorState.ShuttingDown;
-            Publish();
+            TryPublish();
             if (_settings.HibernateInsteadOfShutdown && !retry)
             {
                 if (!_shutdown.CanHibernate)
@@ -585,6 +635,14 @@ namespace TSN.PowerGuard.Monitoring
             Present();
             return Earliest(_alertPoll, _warningDeadline, now);
         }
+        private void ShowFinalWarningIfDue(TimeSpan now)
+        {
+            if (_manual == null || _manual.FinalShown || !_manual.FinalAt.HasValue || now < _manual.FinalAt.Value)
+                return;
+            _manual.FinalShown = true;
+            _log.Write(EventIds.FinalWarningShown, (int)Math.Ceiling((_manual.ForceAt.Value - now).TotalSeconds));
+            Present();
+        }
         private TimeSpan UpdateManual(TimeSpan delay, TimeSpan now)
         {
             var manual = _manual;
@@ -595,12 +653,7 @@ namespace TSN.PowerGuard.Monitoring
                     _log.Write(EventIds.UpsLimitReached);
                     return ShutDown(now);
                 }
-                if (!manual.FinalShown && now >= manual.FinalAt.Value)
-                {
-                    manual.FinalShown = true;
-                    _log.Write(EventIds.FinalWarningShown, (int)Math.Ceiling((manual.ForceAt.Value - now).TotalSeconds));
-                    Present();
-                }
+                ShowFinalWarningIfDue(now);
                 if (manual.FinalShown)
                     return Earliest(_alertPoll, manual.ForceAt, now);
                 delay = Earliest(delay, manual.FinalAt, now);
@@ -645,6 +698,8 @@ namespace TSN.PowerGuard.Monitoring
             }
             ResetOutage();
             _disconnectedLogged = false;
+            _isLinkConfirmed = _isLinkSeen;
+            _isNotTestable = false;
             if (_connectedWifiName.Length > 0 && up.Any(x => x.Signal == DeviceSignalKind.Ping))
                 _identities.RememberHomeNetwork(_connectedWifiName);
             var wifiOnly = up.All(x => x.Signal == DeviceSignalKind.Wifi) && results.Any(x => x.Health == DeviceHealth.Unknown);
@@ -686,7 +741,20 @@ namespace TSN.PowerGuard.Monitoring
             _state = MonitorState.LocalNetworkOff;
             return PollInterval;
         }
-        private TimeSpan CompleteNegativeCheck(IReadOnlyList<PowerDevice> devices, TimeSpan now)
+        /// <summary>Ends a check that could not test any device for a known reason that is not an outage. Protection stays active.</summary>
+        private TimeSpan CompleteUntestableCheck(DeviceStatus[] results)
+        {
+            if (!_isNotTestable)
+                _log.Write(EventIds.DevicesNotTestable);
+            _isNotTestable = true;
+            ResetOutage();
+            _devices = results;
+            _state = MonitorState.NotTestable;
+            return PollInterval;
+        }
+        /// <summary>Determines whether nothing can be said about the devices: they are watched only by their Wi-Fi broadcasts, Windows does not allow scanning, and no connection to one of them was lost. While Windows denies it, it does not tell the name of a connected network either.</summary>
+        private bool IsScanDeniedWithoutLoss(IReadOnlyList<PowerDevice> devices, IReadOnlyList<WifiAdapterState> wifiAdapters) => _wifiLocationDenied && devices.All(x => x.HasWifi && !x.HasPing && !x.HasDirectCable) && !(_isLinkConfirmed && !wifiAdapters.Any(x => x.IsConnected && x.ConnectedSsid.Length == 0));
+        private TimeSpan CompleteNegativeCheck(IReadOnlyList<PowerDevice> devices, IReadOnlyList<WifiAdapterState> wifiAdapters, DeviceStatus[] results, TimeSpan now)
         {
             _checkPhase = CheckPhase.Idle;
             _wakeAttemptedInCycle = false;
@@ -706,6 +774,11 @@ namespace TSN.PowerGuard.Monitoring
                     return PollInterval;
                 }
             }
+            if (results.Any(x => x.Health == DeviceHealth.NoResponse))
+                _isOutageMeasured = true;
+            else if (!_isOutageMeasured && IsScanDeniedWithoutLoss(devices, wifiAdapters))
+                return CompleteUntestableCheck(results);
+            _isNotTestable = false;
             if (!_downSince.HasValue)
                 _downSince = _suspectSince ?? now;
             if (++_negativeChecks >= _negativeChecksBeforeLog)
@@ -723,9 +796,9 @@ namespace TSN.PowerGuard.Monitoring
             _state = MonitorState.AllDown;
             return CheckOutage(now);
         }
-        private TimeSpan StartScanOrWakeOrComplete(IReadOnlyList<PowerDevice> devices, IReadOnlyList<PhysicalAdapterInfo> physicalAdapters, IReadOnlyList<WifiAdapterState> wifiAdapters, bool allowScan, TimeSpan now)
+        private TimeSpan StartScanOrWakeOrComplete(IReadOnlyList<PowerDevice> devices, IReadOnlyList<PhysicalAdapterInfo> physicalAdapters, IReadOnlyList<WifiAdapterState> wifiAdapters, DeviceStatus[] results, bool allowScan, TimeSpan now)
         {
-            if (allowScan && (devices.Any(x => x.HasWifi) || IsDisconnected(devices, physicalAdapters, wifiAdapters)) && wifiAdapters.Any(x => x.IsRadioOn))
+            if (allowScan && (devices.Any(x => x.HasWifi) || IsDisconnected(devices, physicalAdapters, wifiAdapters) || (_armed && _onOtherNetwork && _identities.HasHomeNetwork(_settings))) && wifiAdapters.Any(x => x.IsRadioOn))
             {
                 _scanStartedUtc = _clock.UtcNow;
                 var outcome = _wifi.StartScan();
@@ -758,7 +831,7 @@ namespace TSN.PowerGuard.Monitoring
                 _state = PendingState;
                 return ClampWithDeadlines(_wakeSettle, now);
             }
-            return CompleteNegativeCheck(devices, now);
+            return CompleteNegativeCheck(devices, wifiAdapters, results, now);
         }
         private TimeSpan ContinuePendingPhase(IReadOnlyList<PowerDevice> devices, TimeSpan now)
         {
@@ -769,6 +842,7 @@ namespace TSN.PowerGuard.Monitoring
                 _log.Write(EventIds.UpsLimitReached);
                 return ShutDown(now);
             }
+            ShowFinalWarningIfDue(now);
             if (now < _phaseReadyAt)
             {
                 _state = PendingState;
@@ -792,7 +866,7 @@ namespace TSN.PowerGuard.Monitoring
                     }
                     return EvaluatePowerOn(fastResults, now);
                 }
-                return StartScanOrWakeOrComplete(devices, physicalAdapters, wifiAdapters, true, now);
+                return StartScanOrWakeOrComplete(devices, physicalAdapters, wifiAdapters, fastResults, true, now);
             }
             _checkPhase = CheckPhase.Idle;
             var bssResult = _wifi.GetVisibleNetworks();
@@ -827,14 +901,17 @@ namespace TSN.PowerGuard.Monitoring
             }
             if (IsDisconnected(devices, physicalAdapters, wifiAdapters) && fresh.Any(x => _identities.IsHomeNetwork(x.Ssid, _settings)))
                 return CompleteDisconnectedCheck();
-            return StartScanOrWakeOrComplete(devices, physicalAdapters, wifiAdapters, false, now);
+            if (_armed && _onOtherNetwork && !_isOutageMeasured && scanResults.All(x => x.Health != DeviceHealth.NoResponse) && fresh.Any(x => _identities.IsHomeNetwork(x.Ssid, _settings)))
+                return CompleteUntestableCheck(scanResults);
+            return StartScanOrWakeOrComplete(devices, physicalAdapters, wifiAdapters, scanResults, false, now);
         }
         private TimeSpan ClampWithDeadlines(TimeSpan delay, TimeSpan now)
         {
             delay = Earliest(delay, _warningDeadline, now);
             if (_manual != null)
             {
-                delay = Earliest(delay, _manual.FinalAt, now);
+                if (!_manual.FinalShown)
+                    delay = Earliest(delay, _manual.FinalAt, now);
                 delay = Earliest(delay, _manual.ForceAt, now);
             }
             return delay;
@@ -854,6 +931,8 @@ namespace TSN.PowerGuard.Monitoring
         {
             if (_shutdownRequestedAt.HasValue)
             {
+                if (now - _lastStep > PollInterval + _longestStep)
+                    _shutdownRequestedAt = now;
                 if (now - _shutdownRequestedAt.Value < _shutdownWait)
                 {
                     _state = MonitorState.ShuttingDown;
@@ -900,11 +979,10 @@ namespace TSN.PowerGuard.Monitoring
                     _armed = false;
                     return Suspend(MonitorState.LocalNetworkOff);
                 }
-                if (!_lastWakeCheck.HasValue)
+                if (!_lastWakeCheck.HasValue || _isWakeFailed)
                     return Suspend(MonitorState.LocalNetworkOff);
                 _state = _armed ? MonitorState.Normal : MonitorState.Arming;
-                var nextWake = _lastWakeCheck.Value + TimeSpan.FromSeconds(_settings.WakeCheckIntervalSeconds);
-                return nextWake > now ? nextWake - now : PollInterval;
+                return Earliest(PollInterval, _lastWakeCheck.Value + TimeSpan.FromSeconds(_settings.WakeCheckIntervalSeconds), now);
             }
             if (_networkOff)
             {
@@ -932,7 +1010,7 @@ namespace TSN.PowerGuard.Monitoring
                 _suspectSince = now;
                 _fullCheckCompleted = false;
             }
-            return StartScanOrWakeOrComplete(devices, physicalAdapters, wifiAdapters, true, now);
+            return StartScanOrWakeOrComplete(devices, physicalAdapters, wifiAdapters, fastResults, true, now);
         }
 
         private static bool CanAdapterWakeDevices(PhysicalAdapterInfo adapter, IReadOnlyList<PowerDevice> devices)
@@ -959,7 +1037,9 @@ namespace TSN.PowerGuard.Monitoring
         {
             if (!check.Device.HasWifi)
                 return;
-            var network = wifiAdapters.FirstOrDefault(x => x.IsConnected && check.Device.Broadcasts(x.ConnectedSsid, x.ConnectedBssid))?.ConnectedSsid ?? freshBss?.FirstOrDefault(x => check.Device.Broadcasts(x.Ssid, x.Bssid))?.Ssid;
+            var linked = wifiAdapters.FirstOrDefault(x => x.IsConnected && check.Device.Broadcasts(x.ConnectedSsid, x.ConnectedBssid))?.ConnectedSsid;
+            var network = linked ?? freshBss?.FirstOrDefault(x => check.Device.Broadcasts(x.Ssid, x.Bssid))?.Ssid;
+            check.IsLinked = linked != null;
             if (network != null)
                 check.Confirm(DeviceSignalKind.Wifi, network);
             else if (freshBss != null && wifiScanTested)
@@ -1009,6 +1089,7 @@ namespace TSN.PowerGuard.Monitoring
             UpdatePause(now);
             _state = MonitorState.None;
             var delay = Evaluate(now);
+            _lastStep = now;
             _stateArgument = _state == MonitorState.UnknownNetwork ? _unknownNetworkName : string.Empty;
             if (_pauseUntil.HasValue && _state != MonitorState.Disabled && _state != MonitorState.ShuttingDown)
                 _state = MonitorState.Paused;
@@ -1127,6 +1208,7 @@ namespace TSN.PowerGuard.Monitoring
             public bool IsLocal { get; set; }
             public bool IsTested { get; set; }
             public bool IsAway { get; set; }
+            public bool IsLinked { get; set; }
             public bool OtherDeviceAnswers { get; set; }
 
 

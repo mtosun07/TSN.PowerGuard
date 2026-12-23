@@ -67,6 +67,26 @@ namespace TSN.PowerGuard
                 _manager.EndApplication();
         }
 
+        /// <summary>Makes this the only instance in the Windows session, or asks the one that is running to show its window. An instance that was started as administrator does not let this one open its objects; it is running all the same.</summary>
+        private bool TryBecomeFirstInstance(string suffix, bool trayOnly)
+        {
+            try
+            {
+                _show = new EventWaitHandle(false, EventResetMode.AutoReset, _showName + suffix);
+                _instance = new Mutex(true, _instanceName + suffix, out var isFirst);
+                if (isFirst)
+                    return true;
+                _instance.Dispose();
+                _instance = null;
+                if (!trayOnly)
+                    _show.Set();
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is WaitHandleCannotBeOpenedException)
+            {
+            }
+            return false;
+        }
+
         private static string SanitizePipeName(string pipeName) => new string(pipeName.Select(x => char.IsLetterOrDigit(x) || x == '.' || x == '_' || x == '-' ? x : '_').ToArray());
 
         protected override void OnStartup(StartupEventArgs e)
@@ -75,17 +95,12 @@ namespace TSN.PowerGuard
             AppPaths.ConfigureFromArguments(e.Args);
             var trayOnly = e.Args.Any(x => string.Equals(x, _trayArgument, StringComparison.OrdinalIgnoreCase));
             var suffix = AppPaths.IsCustomPipe ? "." + SanitizePipeName(AppPaths.PipeName) : string.Empty;
-            _show = new EventWaitHandle(false, EventResetMode.AutoReset, _showName + suffix);
-            _instance = new Mutex(true, _instanceName + suffix, out var first);
-            if (!first)
+            if (!TryBecomeFirstInstance(suffix, trayOnly))
             {
-                _instance.Dispose();
-                _instance = null;
-                if (!trayOnly)
-                    _show.Set();
                 Shutdown();
                 return;
             }
+            UpdateService.PrepareConnections();
             System.Windows.Forms.Application.EnableVisualStyles();
             _session = new AppSession(Dispatcher);
             _alerts = new AlertCoordinator(_session);

@@ -24,6 +24,8 @@ namespace TSN.PowerGuard
         public static string PipeName => _pipeName;
         /// <summary>Gets a value indicating whether a non-default named pipe is configured.</summary>
         public static bool IsCustomPipe => !string.Equals(_pipeName, IpcServer.DefaultPipeName, StringComparison.OrdinalIgnoreCase);
+        /// <summary>Gets a value indicating whether another data folder than that of the installed service is configured.</summary>
+        public static bool IsCustomData => !string.Equals(_dataDirectory, _defaultDataDirectory, StringComparison.OrdinalIgnoreCase);
         /// <summary>Gets the path of the settings file.</summary>
         public static string ConfigFile => Path.Combine(DataDirectory, "config.json");
         /// <summary>Gets the path of the copy of the settings file that only the service and administrators can open. The service uses it when the settings file cannot be read.</summary>
@@ -41,7 +43,7 @@ namespace TSN.PowerGuard
         /// <summary>Gets the path under which the event log is kept after it exceeded its size limit.</summary>
         public static string OldLogFile => Path.Combine(DataDirectory, "log.old.txt");
         /// <summary>Gets the path of the file in which the application of the signed-in user keeps when it last looked for a new version and which version it last announced. It lies in the profile of the user, or in <see cref="DataDirectory"/> when that folder is overridden.</summary>
-        public static string UpdateNoticeFile => string.Equals(_dataDirectory, _defaultDataDirectory, StringComparison.OrdinalIgnoreCase) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), _dataFolderName, _updateNoticeFileName) : Path.Combine(_dataDirectory, _updateNoticeFileName);
+        public static string UpdateNoticeFile => IsCustomData ? Path.Combine(_dataDirectory, _updateNoticeFileName) : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), _dataFolderName, _updateNoticeFileName);
         /// <summary>Gets the folder that holds the language files; it lies next to the program files.</summary>
         public static string LanguageDirectory => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, _languageFolderName);
 
@@ -69,7 +71,7 @@ namespace TSN.PowerGuard
             var parts = new List<string>();
             if (IsCustomPipe)
                 parts.Add(_pipeArgument + " " + Quote(_pipeName));
-            if (!string.Equals(_dataDirectory, _defaultDataDirectory, StringComparison.OrdinalIgnoreCase))
+            if (IsCustomData)
                 parts.Add(_dataArgument + " " + Quote(_dataDirectory));
             return string.Join(" ", parts);
         }

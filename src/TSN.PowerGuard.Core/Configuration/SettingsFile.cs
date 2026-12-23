@@ -10,10 +10,6 @@ namespace TSN.PowerGuard.Configuration
     /// <summary>Reads, migrates and writes the settings file.</summary>
     public static class SettingsFile
     {
-        private const string _temporarySuffix = ".tmp";
-
-
-
         private static FileSecurity CreateCopySecurity()
         {
             var security = new FileSecurity();
@@ -22,13 +18,6 @@ namespace TSN.PowerGuard.Configuration
                 security.AddAccessRule(new FileSystemAccessRule(identity.User, FileSystemRights.FullControl, AccessControlType.Allow));
             security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), FileSystemRights.FullControl, AccessControlType.Allow));
             return security;
-        }
-        private static void Replace(string temporaryPath, string path)
-        {
-            if (File.Exists(path))
-                File.Replace(temporaryPath, path, null);
-            else
-                File.Move(temporaryPath, path);
         }
 
         /// <summary>Reads the settings file.</summary>
@@ -51,7 +40,7 @@ namespace TSN.PowerGuard.Configuration
             migratedFromLegacy = false;
             try
             {
-                if (JsonValue.TryParse(File.ReadAllText(path, Encoding.UTF8), out var json) && json.IsObject)
+                if (DataFolder.IsFileTrusted(path) && JsonValue.TryParse(File.ReadAllText(path, Encoding.UTF8), out var json) && json.IsObject)
                 {
                     migratedFromLegacy = PowerGuardSettings.IsLegacyJson(json);
                     settings = PowerGuardSettings.FromJson(json);
@@ -66,6 +55,28 @@ namespace TSN.PowerGuard.Configuration
             }
             return settings != null;
         }
+        /// <summary>Determines whether a file exists but cannot be opened now, so that its content is unknown.</summary>
+        /// <param name="path">The path of the file.</param>
+        /// <returns><see langword="true"/> if the file exists and cannot be opened for reading; otherwise <see langword="false"/>.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="path"/> is <see langword="null"/>.</exception>
+        public static bool IsLocked(string path)
+        {
+            if (path == null)
+                throw new ArgumentNullException(nameof(path));
+            try
+            {
+                using (File.OpenRead(path))
+                    return false;
+            }
+            catch (Exception ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException)
+            {
+                return false;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return true;
+            }
+        }
         /// <summary>Creates a backup copy of a legacy settings file if no backup exists yet.</summary>
         /// <param name="sourcePath">The path of the existing settings file.</param>
         /// <param name="backupPath">The path of the backup file.</param>
@@ -79,7 +90,7 @@ namespace TSN.PowerGuard.Configuration
             if (File.Exists(sourcePath) && !File.Exists(backupPath))
                 File.Copy(sourcePath, backupPath, false);
         }
-        /// <summary>Writes the settings file. The file is replaced in a single step, so a reader never sees a partly written file.</summary>
+        /// <summary>Writes the settings file. The new content is on the disk before it replaces the old file in a single step, so neither a reader nor a power failure leaves a partly written file.</summary>
         /// <param name="path">The path of the settings file. Its folder is created when it does not exist.</param>
         /// <param name="settings">The settings to write.</param>
         /// <exception cref="ArgumentNullException"><paramref name="path"/> or <paramref name="settings"/> is <see langword="null"/>.</exception>
@@ -91,17 +102,13 @@ namespace TSN.PowerGuard.Configuration
                 throw new ArgumentNullException(nameof(path));
             if (settings == null)
                 throw new ArgumentNullException(nameof(settings));
-            var fullPath = Path.GetFullPath(path);
-            var temporaryPath = fullPath + _temporarySuffix;
-            Directory.CreateDirectory(Path.GetDirectoryName(fullPath));
-            File.WriteAllText(temporaryPath, settings.ToJson().ToString(true), new UTF8Encoding(true));
-            Replace(temporaryPath, fullPath);
+            DurableFile.Write(path, settings.ToJson().ToString(true), new UTF8Encoding(true));
         }
         /// <summary>
         /// Writes a copy of the settings that only administrators and the account that writes it can open. Every user can read the
         /// settings file, and with it keep the file locked; the copy cannot be locked by them.
         /// </summary>
-        /// <param name="path">The path of the copy. Its folder must exist.</param>
+        /// <param name="path">The path of the copy. Its folder is created when it does not exist.</param>
         /// <param name="settings">The settings to write.</param>
         /// <exception cref="ArgumentNullException"><paramref name="path"/> or <paramref name="settings"/> is <see langword="null"/>.</exception>
         /// <exception cref="IOException">The file cannot be written.</exception>
@@ -112,13 +119,7 @@ namespace TSN.PowerGuard.Configuration
                 throw new ArgumentNullException(nameof(path));
             if (settings == null)
                 throw new ArgumentNullException(nameof(settings));
-            var fullPath = Path.GetFullPath(path);
-            var temporaryPath = fullPath + _temporarySuffix;
-            File.Delete(temporaryPath);
-            using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileSystemRights.Write, FileShare.None, 4096, FileOptions.None, CreateCopySecurity()))
-            using (var writer = new StreamWriter(stream, new UTF8Encoding(true)))
-                writer.Write(settings.ToJson().ToString(true));
-            Replace(temporaryPath, fullPath);
+            DurableFile.Write(path, settings.ToJson().ToString(true), new UTF8Encoding(true), CreateCopySecurity());
         }
     }
 }

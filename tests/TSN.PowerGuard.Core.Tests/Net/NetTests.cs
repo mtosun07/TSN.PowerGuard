@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using System.Net.NetworkInformation;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TSN.PowerGuard.Net;
 
@@ -45,6 +46,15 @@ namespace TSN.PowerGuard.Tests.Net
         [DataRow("")]
         [DataRow("{00000000-0000-0000-0000-000000000001}")]
         public void IsUsable_AdapterThatDoesNotExist_ReturnsFalse(string adapterId) => Assert.IsFalse(new NetworkAdapters().IsUsable(adapterId));
+        [TestMethod]
+        public void IsAddressOnAdapterSubnet_LinkLocalAddress_BelongsToOneAdapterAtMost()
+        {
+            var adapters = new NetworkAdapters();
+            var connected = NetworkInterface.GetAllNetworkInterfaces().Where(x => x.OperationalStatus == OperationalStatus.Up).ToArray();
+            Assert.IsTrue(connected.Count(x => adapters.IsAddressOnAdapterSubnet("fe80::1", x.Id)) <= 1);
+            foreach (var index in connected.Where(x => x.Supports(NetworkInterfaceComponent.IPv6)).Select(x => x.GetIPProperties().GetIPv6Properties().Index))
+                Assert.AreEqual(1, connected.Count(x => adapters.IsAddressOnAdapterSubnet("fe80::1%" + index, x.Id)));
+        }
         [TestMethod]
         public void GetPhysicalAdapters_MachineInterfaces_ReturnsValidIdentifiersWithoutLoopback()
         {

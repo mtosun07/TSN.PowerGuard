@@ -7,6 +7,7 @@ namespace TSN.PowerGuard.Service
     internal static class Program
     {
         private const string _consoleArgument = "--console";
+        private const string _restoreNetworkArgument = "--restore-network";
 
 
 
@@ -27,7 +28,9 @@ namespace TSN.PowerGuard.Service
         private static void Main(string[] args)
         {
             AppPaths.ConfigureFromArguments(args);
-            if (args.Any(x => string.Equals(x, _consoleArgument, StringComparison.OrdinalIgnoreCase)))
+            if (args.Contains(_restoreNetworkArgument, StringComparer.OrdinalIgnoreCase))
+                ServiceHost.RestoreNetwork();
+            else if (args.Contains(_consoleArgument, StringComparer.OrdinalIgnoreCase))
                 RunInConsole();
             else
                 RunAsService();

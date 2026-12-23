@@ -35,7 +35,7 @@ namespace TSN.PowerGuard.Monitoring
                 throw new ArgumentNullException(nameof(sessions));
             try
             {
-                File.WriteAllText(path, JsonValue.FromObject(new[] { new KeyValuePair<string, JsonValue>(_bootTimeKey, JsonValue.FromString(bootTime.ToUniversalTime().ToString(_timeFormat, CultureInfo.InvariantCulture))), new KeyValuePair<string, JsonValue>(_sessionsKey, JsonValue.FromArray(sessions.Select(x => JsonValue.FromNumber(x)))) }).ToString(), new UTF8Encoding(false));
+                DurableFile.Write(path, JsonValue.FromObject(new[] { new KeyValuePair<string, JsonValue>(_bootTimeKey, JsonValue.FromString(bootTime.ToUniversalTime().ToString(_timeFormat, CultureInfo.InvariantCulture))), new KeyValuePair<string, JsonValue>(_sessionsKey, JsonValue.FromArray(sessions.Select(x => JsonValue.FromNumber(x)))) }).ToString(), new UTF8Encoding(false));
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
@@ -52,7 +52,7 @@ namespace TSN.PowerGuard.Monitoring
                 throw new ArgumentNullException(nameof(path));
             try
             {
-                if (!File.Exists(path))
+                if (!File.Exists(path) || !DataFolder.IsFileTrusted(path))
                     return Array.Empty<int>();
                 var text = File.ReadAllText(path, Encoding.UTF8);
                 File.Delete(path);

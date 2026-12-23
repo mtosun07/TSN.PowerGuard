@@ -21,6 +21,7 @@ namespace TSN.PowerGuard.Net
         private const uint _clientVersion = 2;
         private const int _errorAccessDenied = 5;
         private const int _radioStateOperation = 4;
+        private const int _interfaceStateOperation = 6;
         private const int _currentConnectionOperation = 7;
         private const int _connectedState = 1;
         private const int _radioOn = 1;
@@ -94,6 +95,13 @@ namespace TSN.PowerGuard.Net
         }
         private static string FormatBssid(byte[] bytes) => bytes == null || bytes.Length < _bssidLength ? string.Empty : string.Join(":", bytes.Take(_bssidLength).Select(x => x.ToString("X2", System.Globalization.CultureInfo.InvariantCulture)));
         private static string DecodeSsid(byte[] bytes, uint length) => bytes == null || length == 0 || length > _maximumSsidLength ? string.Empty : Encoding.UTF8.GetString(bytes, 0, (int)length);
+        /// <summary>Reads only whether an adapter is connected. Without location access Windows 11 refuses to name the network but still tells this.</summary>
+        private static bool IsInterfaceConnected(WlanClientHandle client, Guid id)
+        {
+            var result = NativeMethods.WlanQueryInterface(client, ref id, _interfaceStateOperation, IntPtr.Zero, out _, out var data, IntPtr.Zero);
+            using (data)
+                return result == 0 && data.ReadInt32(0) == _connectedState;
+        }
         private static WifiAdapterState ReadAdapterState(WlanClientHandle client, Guid id)
         {
             ReadRadioState(client, id, out var softwareOn, out var hardwareOn);
@@ -114,6 +122,8 @@ namespace TSN.PowerGuard.Net
                             ssid = DecodeSsid(data.ReadBytes(_connectedSsidOffset, (int)ssidLength), ssidLength);
                         bssid = FormatBssid(data.ReadBytes(_connectedBssidOffset, _bssidLength));
                     }
+                    else if (result == _errorAccessDenied)
+                        isConnected = IsInterfaceConnected(client, id);
             }
             return new WifiAdapterState(id, softwareOn, hardwareOn, isConnected, profile, ssid, bssid);
         }

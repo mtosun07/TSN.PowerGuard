@@ -42,10 +42,13 @@ namespace TSN.PowerGuard.Ipc
 
         private const int _bufferSize = 65536;
         private const int _failuresBeforeFault = 3;
+        /// <summary>The number of pipe instances that wait at the same time, so that a program that connects again and again cannot take every free one.</summary>
+        private const int _waitingInstances = 8;
         private const string _nameTaken = "another account uses the name of the channel";
 
         private static readonly TimeSpan _retryDelay = TimeSpan.FromSeconds(1);
-        private static readonly TimeSpan _lostClientDelay = TimeSpan.FromMilliseconds(100);
+        /// <summary>The wait after clients that left before they were accepted. It limits the processor time that a program can use up by connecting again and again, and must stay short, because it also delays the other applications.</summary>
+        private static readonly TimeSpan _lostClientDelay = TimeSpan.FromMilliseconds(10);
 
         private readonly string _pipeName;
         private readonly IpcLimits _limits;
@@ -89,16 +92,18 @@ namespace TSN.PowerGuard.Ipc
             return new NamedPipeServerStream(_pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, _bufferSize, _bufferSize, security);
         }
         /// <summary>Opens an instance of the pipe. If the name already belongs to a pipe of another account, Windows can add the instance to that pipe without an error, with the access rights the other account chose; such an instance is not used.</summary>
-        private bool TryCreateStream(out NamedPipeServerStream stream, out string reason)
+        private WaitingInstance TryOpenInstance(out string reason)
         {
-            stream = null;
+            NamedPipeServerStream stream = null;
+            reason = null;
             try
             {
                 stream = CreateStream();
                 if (PipeIdentity.IsServerTrusted(stream))
                 {
-                    reason = null;
-                    return true;
+                    var instance = new WaitingInstance(stream, TryWaitAsync(stream));
+                    stream = null;
+                    return instance;
                 }
                 reason = _nameTaken;
             }
@@ -106,9 +111,11 @@ namespace TSN.PowerGuard.Ipc
             {
                 reason = ex.Message.Trim();
             }
-            stream?.Dispose();
-            stream = null;
-            return false;
+            finally
+            {
+                stream?.Dispose();
+            }
+            return null;
         }
         private void SetFault(string fault)
         {
@@ -173,16 +180,18 @@ namespace TSN.PowerGuard.Ipc
             lock (_channels)
                 _channels.Remove((IpcChannel)sender);
         }
+        /// <summary>Accepts the applications. Windows connects each of them to the oldest waiting instance, so handling the instances in the order in which they were opened handles the applications in the order in which they came.</summary>
         private async Task AcceptAsync()
         {
             var token = _cancellation.Token;
-            NamedPipeServerStream waiting = null;
+            var waiting = new List<WaitingInstance>();
+            var stopped = Task.Delay(Timeout.Infinite, token);
             var failures = 0;
             try
             {
                 while (!token.IsCancellationRequested)
                 {
-                    if (waiting == null && !TryCreateStream(out waiting, out var reason))
+                    if (!TryFill(waiting, out var reason))
                     {
                         if (++failures >= _failuresBeforeFault)
                             SetFault(_fault ?? reason);
@@ -191,18 +200,23 @@ namespace TSN.PowerGuard.Ipc
                     }
                     failures = 0;
                     SetFault(null);
-                    var isConnected = await TryWaitAsync(waiting, token).ConfigureAwait(false);
+                    await Task.WhenAny(waiting.Select(x => (Task)x.Connection).Concat(new[] { stopped })).ConfigureAwait(false);
                     if (token.IsCancellationRequested)
                         return;
-                    var current = waiting;
-                    TryCreateStream(out waiting, out _);
-                    if (isConnected)
-                        Add(current);
-                    else
-                    {
-                        current.Dispose();
+                    var taken = waiting.Where(x => x.Connection.IsCompleted).ToArray();
+                    waiting.RemoveAll(taken.Contains);
+                    TryFill(waiting, out _);
+                    var isAnyConnected = false;
+                    foreach (var instance in taken)
+                        if (await instance.Connection.ConfigureAwait(false))
+                        {
+                            isAnyConnected = true;
+                            Add(instance.Stream);
+                        }
+                        else
+                            instance.Stream.Dispose();
+                    if (!isAnyConnected)
                         await Task.Delay(_lostClientDelay, token).ConfigureAwait(false);
-                    }
                 }
             }
             catch (OperationCanceledException)
@@ -210,15 +224,31 @@ namespace TSN.PowerGuard.Ipc
             }
             finally
             {
-                waiting?.Dispose();
+                foreach (var instance in waiting)
+                    instance.Stream.Dispose();
             }
         }
+        /// <summary>Opens instances until enough of them wait.</summary>
+        /// <returns><see langword="true"/> if at least one instance waits; otherwise <see langword="false"/>.</returns>
+        private bool TryFill(List<WaitingInstance> waiting, out string reason)
+        {
+            reason = null;
+            while (waiting.Count < _waitingInstances)
+            {
+                var instance = TryOpenInstance(out reason);
+                if (instance == null)
+                    break;
+                waiting.Add(instance);
+            }
+            return waiting.Count > 0;
+        }
 
-        private static async Task<bool> TryWaitAsync(NamedPipeServerStream stream, CancellationToken token)
+        /// <summary>Waits for an application. Disposing the instance ends the wait; a cancellation token is not used, because it would act on instances that are disposed at the same moment.</summary>
+        private static async Task<bool> TryWaitAsync(NamedPipeServerStream stream)
         {
             try
             {
-                await stream.WaitForConnectionAsync(token).ConfigureAwait(false);
+                await stream.WaitForConnectionAsync().ConfigureAwait(false);
                 return true;
             }
             catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException || ex is OperationCanceledException)
@@ -258,6 +288,22 @@ namespace TSN.PowerGuard.Ipc
             foreach (var channel in channels)
                 channel.Dispose();
             _cancellation.Dispose();
+        }
+
+
+
+        private sealed class WaitingInstance
+        {
+            public WaitingInstance(NamedPipeServerStream stream, Task<bool> connection)
+            {
+                Stream = stream;
+                Connection = connection;
+            }
+
+
+
+            public NamedPipeServerStream Stream { get; }
+            public Task<bool> Connection { get; }
         }
     }
 }

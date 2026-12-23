@@ -13,8 +13,8 @@ namespace TSN.PowerGuard.Net
 
         /// <summary>Gets the time since the computer started.</summary>
         public static TimeSpan Uptime => TimeSpan.FromMilliseconds(NativeMethods.GetTickCount64());
-        /// <summary>Gets the local time at which the computer started.</summary>
-        public static DateTime BootTime => DateTime.Now - Uptime;
+        /// <summary>Gets the local time at which the computer started. It is calculated from UTC, so it stands for the same moment after daylight saving time begins or ends.</summary>
+        public static DateTime BootTime => (DateTime.UtcNow - Uptime).ToLocalTime();
         /// <inheritdoc/>
         public DateTime Now => DateTime.Now;
         /// <inheritdoc/>

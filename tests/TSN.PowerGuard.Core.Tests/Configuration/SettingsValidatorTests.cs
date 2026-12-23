@@ -110,6 +110,30 @@ namespace TSN.PowerGuard.Tests.Configuration
             CollectionAssert.Contains(keys, "validation.networkAdapter");
             CollectionAssert.Contains(keys, "validation.probeAddress");
         }
+        [DataTestMethod]
+        [DataRow("192.168.0.1", true)]
+        [DataRow(" 192.168.0.1 ", true)]
+        [DataRow("fe80::1%4", true)]
+        [DataRow("2001:DB8::1", true)]
+        [DataRow("192.168.1", false)]
+        [DataRow("192.168.010.1", false)]
+        [DataRow("1", false)]
+        [DataRow("127.0.0.1", false)]
+        [DataRow("0.0.0.0", false)]
+        [DataRow("255.255.255.255", false)]
+        [DataRow("224.0.0.251", false)]
+        [DataRow("::1", false)]
+        [DataRow("::", false)]
+        [DataRow("ff02::1", false)]
+        [DataRow("::ffff:127.0.0.1", false)]
+        [DataRow("::ffff:192.168.0.1", false)]
+        public void IsValidAddress_OnlyAFullAddressOfASingleOtherHost_IsAccepted(string address, bool expected) => Assert.AreEqual(expected, SettingsValidator.IsValidAddress(address));
+        [TestMethod]
+        public void Validate_SettingsTooLongForTheChannel_AreRejectedAlthoughEachPartIsValid()
+        {
+            var settings = new PowerGuardSettings { PowerWatcherEnabled = false, Devices = Enumerable.Range(0, 250).Select(x => new PowerDevice("d" + x, new string('x', 100), false, false, null, null, false, null, null, false, null)).ToArray() };
+            CollectionAssert.AreEqual(new[] { "validation.tooLarge" }, SettingsValidator.Validate(settings).Errors.Select(x => x.Key).ToArray());
+        }
         [TestMethod]
         [DataRow("aa:bb:cc:dd:ee:ff", "AA:BB:CC:DD:EE:FF")]
         [DataRow("aa-bb-cc-dd-ee-ff", "AA:BB:CC:DD:EE:FF")]

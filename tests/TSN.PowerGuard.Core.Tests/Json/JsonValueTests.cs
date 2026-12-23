@@ -192,6 +192,14 @@ namespace TSN.PowerGuard.Tests.Json
             Assert.AreEqual(original, JsonValue.Parse(JsonValue.FromString(original).ToString()).ToText());
         }
         [TestMethod]
+        public void ToString_HalfOfASurrogatePair_IsEscapedSoThatTheTextCanBeEncoded()
+        {
+            var lone = "a" + (char)0xD83D + "b" + (char)0xDE00;
+            var text = JsonValue.FromString(lone + char.ConvertFromUtf32(0x1F600)).ToString();
+            Assert.AreEqual("\"a\\ud83db\\ude00" + char.ConvertFromUtf32(0x1F600) + "\"", text);
+            Assert.AreEqual(lone + char.ConvertFromUtf32(0x1F600), JsonValue.Parse(text).ToText());
+        }
+        [TestMethod]
         public void ToString_Compact_HasNoWhiteSpace()
         {
             var value = JsonValue.FromObject(new[] { Member("a", JsonValue.FromArray(new[] { JsonValue.FromNumber(1), JsonValue.FromBoolean(true), null })), Member("b", JsonValue.FromString(null)), Member("c", JsonValue.FromObject(Array.Empty<KeyValuePair<string, JsonValue>>())) });

@@ -234,6 +234,23 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 Assert.AreEqual(1, harness.HibernateRequests);
             }
         }
+        [TestMethod]
+        public void Tick_FirstStepAfterHibernationComesBeforeTheResumeNotice_DoesNotShutDown()
+        {
+            var settings = CreateSettings();
+            settings.HibernateInsteadOfShutdown = true;
+            using (var harness = StartOutage(settings))
+            {
+                harness.CanHibernate = true;
+                harness.RunUntil(160);
+                Assert.AreEqual(1, harness.HibernateRequests);
+                harness.Sleep(3600);
+                harness.RunUntil(3770);
+                Assert.AreEqual(0, harness.ShutdownRequests.Count);
+                harness.RunUntil(3910);
+                Assert.AreEqual(1, harness.ShutdownRequests.Count);
+            }
+        }
         [DataTestMethod]
         [DataRow(false, null, new[] { "PG2007|3", "PG1031|90", "PG2013", "PG1037" }, 0)]
         [DataRow(true, "exit code 50", new[] { "PG2007|3", "PG1031|90", "PG2012", "PG2014|exit code 50", "PG1037" }, 1)]
@@ -549,6 +566,58 @@ namespace TSN.PowerGuard.Tests.Monitoring
                 Assert.AreEqual(AlertKind.FinalWarning, harness.Status.Alert);
                 harness.RunUntil(250);
                 CollectionAssert.AreEqual(new[] { "PG1041", "PG1037" }, harness.TakeEvents());
+                Assert.AreEqual(1, harness.ShutdownRequests.Count);
+            }
+        }
+        [DataTestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public void Answer_ManualAfterAPause_CountsTheUpsLimitFromTheStartOfTheOutage(bool pausedDuringTheWarning)
+        {
+            var settings = CreateSettings();
+            settings.ForceShutdownAtUpsLimit = true;
+            settings.UpsRuntimeSeconds = 1200;
+            settings.ManualReminderSeconds = 3600;
+            using (var harness = StartOutage(settings))
+            {
+                harness.RunUntil(pausedDuringTheWarning ? 110 : 50);
+                harness.Pause(TimeSpan.FromMinutes(10));
+                harness.RunUntil(pausedDuringTheWarning ? 810 : 750);
+                Assert.AreEqual(AlertKind.Warning, harness.Status.Alert);
+                harness.TakeEvents();
+                harness.Answer(AlertAnswer.Manual);
+                CollectionAssert.AreEqual(new[] { "PG1038", "PG1039|12:19:10" }, harness.TakeEvents());
+                harness.RunUntil(1150);
+                Assert.AreEqual(1, harness.ShutdownRequests.Count);
+            }
+        }
+        [TestMethod]
+        public void Tick_FinalWarningIsDueDuringAScan_IsShownAtOnceWithoutRepeatingTheStep()
+        {
+            var settings = CreateSettings();
+            settings.ForceShutdownAtUpsLimit = true;
+            settings.Devices = settings.Devices.Concat(new[] { new PowerDevice("d4", "Access point", true, false, null, null, true, "HomeWifi", null, false, null) }).ToArray();
+            using (var harness = StartManual(settings))
+            {
+                var before = harness.Statuses.Count;
+                while (harness.Status.Alert != AlertKind.FinalWarning && harness.Elapsed < TimeSpan.FromSeconds(260))
+                    harness.RunUntil(harness.Elapsed.TotalSeconds + 0.1);
+                Assert.AreEqual(60, harness.Status.SecondsToShutdown);
+                harness.RunUntil(harness.Elapsed.TotalSeconds + 50);
+                Assert.IsTrue(harness.Statuses.Count - before < 120, (harness.Statuses.Count - before).ToString(CultureInfo.InvariantCulture));
+            }
+        }
+        [TestMethod]
+        public void Tick_StatusHandlerFailsDuringTheShutdown_StillShutsDown()
+        {
+            using (var harness = StartOutage(CreateSettings()))
+            {
+                harness.Monitor.StatusChanged += (sender, e) =>
+                {
+                    if (harness.Status.State == MonitorState.ShuttingDown)
+                        throw new InvalidOperationException();
+                };
+                harness.RunUntil(170);
                 Assert.AreEqual(1, harness.ShutdownRequests.Count);
             }
         }

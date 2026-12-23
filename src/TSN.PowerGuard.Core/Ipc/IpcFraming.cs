@@ -10,6 +10,7 @@ namespace TSN.PowerGuard.Ipc
         private const int _headerLength = 4;
 
         private static readonly UTF8Encoding _encoding = new UTF8Encoding(false, true);
+        private static readonly UTF8Encoding _tolerantEncoding = new UTF8Encoding(false, false);
 
         internal const int MaximumLength = 65536;
 
@@ -25,7 +26,7 @@ namespace TSN.PowerGuard.Ipc
 
         internal static byte[] Encode(IpcMessage message)
         {
-            var payload = _encoding.GetBytes(message.ToString());
+            var payload = _tolerantEncoding.GetBytes(message.ToString());
             if (payload.Length > MaximumLength)
                 return null;
             var frame = new byte[_headerLength + payload.Length];

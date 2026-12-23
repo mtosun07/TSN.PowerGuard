@@ -10,7 +10,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using TSN.PowerGuard.Configuration;
-using TSN.PowerGuard.Ipc;
 using TSN.PowerGuard.Monitoring;
 using TSN.PowerGuard.Net;
 
@@ -43,6 +42,8 @@ namespace TSN.PowerGuard.Views
         private readonly ObservableCollection<NetworkRow> _rows;
         private bool _updating;
         private bool _dirty;
+        private int _changes;
+        private int _sentChanges;
         private bool _awaitingSave;
 
         /// <inheritdoc/>
@@ -106,25 +107,30 @@ namespace TSN.PowerGuard.Views
         {
             var status = _session.Status;
             var translator = _session.Translator;
-            var activeName = status != null ? status.ActiveNetworkName : string.Empty;
+            var activeId = status != null ? status.ActiveNetworkId : string.Empty;
             var onBackup = status != null && status.OnBackupNetwork;
             foreach (var row in _rows)
             {
-                if (!string.IsNullOrEmpty(activeName) && string.Equals(row.Name, activeName, StringComparison.OrdinalIgnoreCase))
+                if (activeId.Length > 0 && string.Equals(row.Id, activeId, StringComparison.Ordinal))
                     row.LiveState = onBackup ? "\u25B2 " + translator["networks.stateBackup"] : "\u25CF " + translator["networks.stateActive"];
                 else
                     row.LiveState = string.Empty;
             }
         }
+        private void MarkChanged()
+        {
+            _dirty = true;
+            _changes++;
+        }
         private void OnRowEdited(object sender, PropertyChangedEventArgs e)
         {
             if (!_updating && !string.Equals(e.PropertyName, nameof(NetworkRow.Order), StringComparison.Ordinal) && !string.Equals(e.PropertyName, nameof(NetworkRow.LiveState), StringComparison.Ordinal))
-                _dirty = true;
+                MarkChanged();
         }
         private void OnBehaviorChanged(object sender, RoutedEventArgs e)
         {
             if (!_updating)
-                _dirty = true;
+                MarkChanged();
         }
         private void OnRefreshClick(object sender, RoutedEventArgs e) => RefreshAvailable();
         private void OnAddSelectedClick(object sender, RoutedEventArgs e)
@@ -136,7 +142,7 @@ namespace TSN.PowerGuard.Views
             RenumberRows();
             RefreshAvailable();
             _grid.SelectedItem = row;
-            _dirty = true;
+            MarkChanged();
         }
         private void OnMoveUpClick(object sender, RoutedEventArgs e) => MoveSelected(-1);
         private void OnMoveDownClick(object sender, RoutedEventArgs e) => MoveSelected(1);
@@ -150,7 +156,7 @@ namespace TSN.PowerGuard.Views
             _rows.Move(index, target);
             RenumberRows();
             _grid.SelectedItem = item;
-            _dirty = true;
+            MarkChanged();
         }
         private void OnRemoveClick(object sender, RoutedEventArgs e)
         {
@@ -160,7 +166,7 @@ namespace TSN.PowerGuard.Views
             _rows.Remove(row);
             RenumberRows();
             RefreshAvailable();
-            _dirty = true;
+            MarkChanged();
         }
         private async void OnTestInternetClick(object sender, RoutedEventArgs e)
         {
@@ -210,14 +216,16 @@ namespace TSN.PowerGuard.Views
         }
         private void OnSaveCompleted(object sender, SaveResultEventArgs e)
         {
-            if (!_awaitingSave)
+            if (!ReferenceEquals(e.Requester, this))
                 return;
             _awaitingSave = false;
             _saveButton.IsEnabled = true;
             var translator = _session.Translator;
             if (e.IsSaved)
             {
-                _dirty = false;
+                _dirty &= _changes != _sentChanges;
+                if (!_dirty)
+                    LoadFromSettings(_session.Settings);
                 var lines = new[] { "\u2713 " + translator["networks.saveSuccess"] }.Concat(e.Notes.Select(x => "\u25B2 " + translator.Format(x)));
                 ShowSaveMessage(string.Join(Environment.NewLine, lines), e.Notes.Count > 0 ? _attentionBrush : _normalBrush);
             }
@@ -245,12 +253,13 @@ namespace TSN.PowerGuard.Views
             copy.InternetSwitchEnabled = _switchRadio.IsChecked == true;
             copy.Networks = _rows.Select(x => x.ToModel()).ToArray();
             _awaitingSave = true;
+            _sentChanges = _changes;
             _saveButton.IsEnabled = false;
-            if (_session.Send(IpcMessage.SaveSettings(copy)))
+            if (_session.Save(this, copy))
                 return true;
             _awaitingSave = false;
             _saveButton.IsEnabled = true;
-            ShowSaveMessage(_session.Translator["status.noService"], _alarmBrush);
+            ShowSaveMessage("\u2716 " + _session.DescribeUnsent(), _alarmBrush);
             return false;
         }
         /// <inheritdoc/>
@@ -294,6 +303,10 @@ namespace TSN.PowerGuard.Views
             public NetworkTargetKind Kind { get; }
             public string WifiProfile { get; }
             public string AdapterId { get; }
+
+
+
+            public override string ToString() => Label;
         }
 
         private sealed class NetworkRow : INotifyPropertyChanged
@@ -323,6 +336,7 @@ namespace TSN.PowerGuard.Views
 
             public event PropertyChangedEventHandler PropertyChanged;
 
+            public string Id => _id;
             public int Order
             {
                 get => _order;

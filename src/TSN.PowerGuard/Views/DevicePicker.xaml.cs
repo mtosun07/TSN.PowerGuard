@@ -121,8 +121,8 @@ namespace TSN.PowerGuard.Views
         }
         /// <summary>Finds the saved Wi-Fi profiles whose networks are broadcast by devices.</summary>
         /// <param name="devices">The devices.</param>
-        /// <returns>The names of the profiles.</returns>
-        public IReadOnlyList<string> FindSavedProfiles(IReadOnlyList<PowerDevice> devices) => _survey == null ? Array.Empty<string>() : _survey.SavedProfiles.Where(x => devices.Any(y => y.WifiNetworks.Any(z => string.Equals(z.Ssid, x.Value, StringComparison.OrdinalIgnoreCase)))).Select(x => x.Key).ToArray();
+        /// <returns>The names of the profiles and of their networks.</returns>
+        public IReadOnlyList<KeyValuePair<string, string>> FindSavedProfiles(IReadOnlyList<PowerDevice> devices) => _survey == null ? Array.Empty<KeyValuePair<string, string>>() : _survey.SavedProfiles.Where(x => devices.Any(y => y.WifiNetworks.Any(z => string.Equals(z.Ssid, x.Value, StringComparison.OrdinalIgnoreCase)))).ToArray();
 
 
 

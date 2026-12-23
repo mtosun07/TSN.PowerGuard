@@ -38,6 +38,8 @@ namespace TSN.PowerGuard.Net
         private const int _arpRowAddrOffset = 16;
         private const int _arpRowTypeOffset = 20;
         private const int _arpTypeInvalid = 2;
+        private const int _arpReadAttempts = 5;
+        private const int _arpSpareRows = 64;
         private const int _errorInsufficientBuffer = 122;
         private const int _widestSweepPrefix = 24;
         private const int _narrowestSweepPrefix = 30;
@@ -193,7 +195,9 @@ namespace TSN.PowerGuard.Net
                 var properties = adapter.GetIPProperties();
                 if (target.AddressFamily == AddressFamily.InterNetwork)
                     return properties.UnicastAddresses.Any(x => IsSameSubnetV4(target, x.Address, x.IPv4Mask)) || properties.GatewayAddresses.Any(x => x.Address.Equals(target));
-                return target.IsIPv6LinkLocal || properties.UnicastAddresses.Any(x => x.Address.AddressFamily == AddressFamily.InterNetworkV6 && x.Address.Equals(target)) || properties.GatewayAddresses.Any(x => x.Address.Equals(target));
+                if (target.IsIPv6LinkLocal)
+                    return target.ScopeId == 0 ? string.Equals(FindAdapter(address), adapter.Id, StringComparison.OrdinalIgnoreCase) : HasIndex(adapter, AddressFamily.InterNetworkV6, (uint)target.ScopeId);
+                return properties.UnicastAddresses.Any(x => x.Address.AddressFamily == AddressFamily.InterNetworkV6 && x.Address.Equals(target)) || properties.GatewayAddresses.Any(x => x.Address.Equals(target));
             }
             catch (NetworkInformationException)
             {
@@ -287,34 +291,35 @@ namespace TSN.PowerGuard.Net
             }
         }
 
-        /// <inheritdoc/>
-        public bool TryApplyLowMetric(string adapterId, out MetricOverrideRecord previousState)
+        private static bool TryReadInterfaceRow(string adapterId, out NativeMethods.MibIpInterfaceRow row)
         {
-            previousState = null;
+            row = default;
             if (string.IsNullOrWhiteSpace(adapterId) || !TryGetIpv4Index(adapterId, out var index))
                 return false;
-            var row = CreateInterfaceRow((uint)index);
-            if (NativeMethods.GetIpInterfaceEntry(ref row) != 0)
-                return false;
-            previousState = new MetricOverrideRecord(adapterId, index, row.UseAutomaticMetric != 0, (int)row.Metric);
-            row.UseAutomaticMetric = 0;
-            row.Metric = _preferredBackupMetric;
+            row = CreateInterfaceRow((uint)index);
+            return NativeMethods.GetIpInterfaceEntry(ref row) == 0;
+        }
+        private static bool TryWriteMetric(NativeMethods.MibIpInterfaceRow row, bool isAutomatic, uint metric)
+        {
+            row.UseAutomaticMetric = isAutomatic ? (byte)1 : (byte)0;
+            row.Metric = metric;
             row.SitePrefixLength = 0;
             return NativeMethods.SetIpInterfaceEntry(ref row) == 0;
+        }
+
+        /// <inheritdoc/>
+        public bool TryReadMetric(string adapterId, out MetricOverrideRecord record)
+        {
+            record = null;
+            if (!TryReadInterfaceRow(adapterId, out var row))
+                return false;
+            record = new MetricOverrideRecord(adapterId, (int)row.InterfaceIndex, row.UseAutomaticMetric != 0, (int)row.Metric);
+            return true;
         }
         /// <inheritdoc/>
-        public bool TryRestoreMetric(MetricOverrideRecord state)
-        {
-            if (state == null || state.InterfaceIndex <= 0)
-                return false;
-            var row = CreateInterfaceRow((uint)state.InterfaceIndex);
-            if (NativeMethods.GetIpInterfaceEntry(ref row) != 0)
-                return false;
-            row.UseAutomaticMetric = state.OriginalAutomaticMetric ? (byte)1 : (byte)0;
-            row.Metric = state.OriginalAutomaticMetric ? 0U : (uint)Math.Max(0, state.OriginalMetric);
-            row.SitePrefixLength = 0;
-            return NativeMethods.SetIpInterfaceEntry(ref row) == 0;
-        }
+        public bool TryApplyLowMetric(string adapterId) => TryReadInterfaceRow(adapterId, out var row) && TryWriteMetric(row, false, _preferredBackupMetric);
+        /// <inheritdoc/>
+        public bool TryRestoreMetric(MetricOverrideRecord record) => record != null && TryReadInterfaceRow(record.AdapterId, out var row) && TryWriteMetric(row, record.OriginalAutomaticMetric, record.OriginalAutomaticMetric ? 0U : (uint)Math.Max(0, record.OriginalMetric));
         /// <inheritdoc/>
         public string GetGatewayAddress(string adapterId)
         {
@@ -327,14 +332,8 @@ namespace TSN.PowerGuard.Net
                 return null;
             }
         }
-        /// <inheritdoc/>
-        public IReadOnlyList<ArpNeighborInfo> GetLanNeighbors()
+        private Dictionary<uint, string> MapPhysicalAdapters()
         {
-            var result = new List<ArpNeighborInfo>();
-            var size = 0;
-            var first = NativeMethods.GetIpNetTable(IntPtr.Zero, ref size, false);
-            if (first != _errorInsufficientBuffer || size < _arpCountSize)
-                return result;
             var adapterByIndex = new Dictionary<uint, string>();
             var physicalIds = new HashSet<string>(GetPhysicalAdapters().Select(x => x.AdapterId), StringComparer.OrdinalIgnoreCase);
             foreach (var nic in GetInterfaces())
@@ -351,11 +350,37 @@ namespace TSN.PowerGuard.Net
                 {
                 }
             }
-            var buffer = Marshal.AllocHGlobal(size);
+            return adapterByIndex;
+        }
+
+        /// <summary>Reads the ARP table into unmanaged memory, which the caller frees. Windows tells the size it needs when the memory is too small; the table can grow in the meantime, so some room is added and the reading is repeated.</summary>
+        private static IntPtr ReadArpTable(out int size)
+        {
+            size = 0;
+            for (var i = 0; i < _arpReadAttempts; i++)
+            {
+                size += _arpSpareRows * _arpRowSize;
+                var buffer = Marshal.AllocHGlobal(size);
+                var result = NativeMethods.GetIpNetTable(buffer, ref size, false);
+                if (result == 0)
+                    return buffer;
+                Marshal.FreeHGlobal(buffer);
+                if (result != _errorInsufficientBuffer)
+                    break;
+            }
+            return IntPtr.Zero;
+        }
+
+        /// <inheritdoc/>
+        public IReadOnlyList<ArpNeighborInfo> GetLanNeighbors()
+        {
+            var result = new List<ArpNeighborInfo>();
+            var buffer = ReadArpTable(out var size);
+            if (buffer == IntPtr.Zero)
+                return result;
             try
             {
-                if (NativeMethods.GetIpNetTable(buffer, ref size, false) != 0)
-                    return result;
+                var adapterByIndex = MapPhysicalAdapters();
                 var count = Math.Max(0, Marshal.ReadInt32(buffer, 0));
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var macBuffer = new byte[_macBytes];

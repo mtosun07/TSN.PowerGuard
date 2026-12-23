@@ -73,14 +73,14 @@ namespace TSN.PowerGuard.Service
             }
         }
 
-        private static int[] GetActiveSessions()
+        private static int[] GetSessions(params int[] states)
         {
             if (!NativeMethods.WTSEnumerateSessionsW(IntPtr.Zero, 0, 1, out var sessions, out var count))
                 return Array.Empty<int>();
             try
             {
                 var size = Marshal.SizeOf<NativeMethods.SessionInformation>();
-                return Enumerable.Range(0, count).Select(x => Marshal.PtrToStructure<NativeMethods.SessionInformation>(sessions + x * size)).Where(x => x.State == NativeMethods.ActiveSessionState).Select(x => x.SessionId).ToArray();
+                return Enumerable.Range(0, count).Select(x => Marshal.PtrToStructure<NativeMethods.SessionInformation>(sessions + x * size)).Where(x => states.Contains(x.State)).Select(x => x.SessionId).ToArray();
             }
             finally
             {
@@ -88,11 +88,11 @@ namespace TSN.PowerGuard.Service
             }
         }
 
-        /// <summary>Starts the application in those of the given sessions that are active and have no connected application, as after an update that closed it.</summary>
+        /// <summary>Starts the application in those of the given sessions that still exist and have no connected application, as after an update that closed it. A session is disconnected while its user stays signed in behind another one.</summary>
         public void Reopen(IReadOnlyList<int> sessions)
         {
             var connected = _server.Sessions;
-            foreach (var session in GetActiveSessions().Where(x => sessions.Contains(x) && !connected.Contains(x)))
+            foreach (var session in GetSessions(NativeMethods.ActiveSessionState, NativeMethods.DisconnectedSessionState).Where(x => sessions.Contains(x) && !connected.Contains(x)))
                 TryStart(session, out _);
         }
         public bool TryPresent(out string reason)
@@ -100,7 +100,7 @@ namespace TSN.PowerGuard.Service
             reason = _noSession;
             var connected = _server.Sessions;
             var presented = false;
-            foreach (var session in GetActiveSessions())
+            foreach (var session in GetSessions(NativeMethods.ActiveSessionState))
                 presented |= connected.Contains(session) || TryStart(session, out reason);
             if (presented)
                 reason = null;

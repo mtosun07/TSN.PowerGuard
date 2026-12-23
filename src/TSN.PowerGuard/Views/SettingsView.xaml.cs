@@ -7,7 +7,6 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using TSN.PowerGuard.Configuration;
-using TSN.PowerGuard.Ipc;
 using TSN.PowerGuard.Localization;
 
 namespace TSN.PowerGuard.Views
@@ -41,7 +40,10 @@ namespace TSN.PowerGuard.Views
         private const string _attentionBrush = "AttentionBrush";
         private const string _alarmBrush = "AlertBrush";
         private const string _helpStyle = "HelpText";
+        private const string _invalidNumberKey = "settings.invalidNumber";
+        private const string _upsRuntimeNameKey = "settings.upsRuntimeName";
         private const int _secondsPerMinute = 60;
+        private const int _maximumMinutes = int.MaxValue / _secondsPerMinute;
         private const double _numberWidth = 90D;
 
         private static readonly HashSet<string> _primaryKeys = new HashSet<string>(StringComparer.Ordinal)
@@ -67,7 +69,10 @@ namespace TSN.PowerGuard.Views
         private readonly AppSession _session;
         private readonly Action _openWizard;
         private readonly Dictionary<string, FrameworkElement> _advancedEditors;
+        private Choice<string>[] _languages;
         private string _languageBeforeSave;
+        private string _shownUpsMinutes;
+        private int _shownUpsSeconds;
         private bool _updating;
         private bool _dirty;
         private bool _awaitingSave;
@@ -75,6 +80,7 @@ namespace TSN.PowerGuard.Views
         private int _customWarningSeconds;
         private int _recommendedFullCheckSeconds;
         private string _shownValues = string.Empty;
+        private string _sentValues = string.Empty;
 
         /// <inheritdoc/>
         public bool HasUnsavedChanges => !_awaitingSave && (_dirty || !string.Equals(_shownValues, GetEditorValues(), StringComparison.Ordinal));
@@ -84,12 +90,12 @@ namespace TSN.PowerGuard.Views
         private void InitializeGeneralControls()
         {
             var translator = _session.Translator;
-            _languageCombo.SelectedValuePath = nameof(KeyValuePair<string, string>.Key);
-            _languageCombo.DisplayMemberPath = nameof(KeyValuePair<string, string>.Value);
-            _languageCombo.ItemsSource = new[] { new KeyValuePair<string, string>(PowerGuardSettings.AutomaticLanguage, translator[_automaticLanguageKey]) }.Concat(Translator.GetAvailableLanguages(AppPaths.LanguageDirectory).Select(x => new KeyValuePair<string, string>(x.Code, x.Name))).ToArray();
-            _updateCheckCombo.SelectedValuePath = nameof(KeyValuePair<UpdateCheck, string>.Key);
-            _updateCheckCombo.DisplayMemberPath = nameof(KeyValuePair<UpdateCheck, string>.Value);
-            _updateCheckCombo.ItemsSource = new[] { UpdateCheck.EveryStart, UpdateCheck.Weekly, UpdateCheck.Off }.Select(x => new KeyValuePair<UpdateCheck, string>(x, translator[string.Format(CultureInfo.InvariantCulture, _updateCheckOptionKey, x)])).ToArray();
+            _languages = new[] { new Choice<string>(PowerGuardSettings.AutomaticLanguage, translator[_automaticLanguageKey]) }.Concat(Translator.GetAvailableLanguages(AppPaths.LanguageDirectory).Select(x => new Choice<string>(x.Code, x.Name))).ToArray();
+            _languageCombo.SelectedValuePath = nameof(Choice<string>.Key);
+            _languageCombo.DisplayMemberPath = nameof(Choice<string>.Value);
+            _updateCheckCombo.SelectedValuePath = nameof(Choice<UpdateCheck>.Key);
+            _updateCheckCombo.DisplayMemberPath = nameof(Choice<UpdateCheck>.Value);
+            _updateCheckCombo.ItemsSource = new[] { UpdateCheck.EveryStart, UpdateCheck.Weekly, UpdateCheck.Off }.Select(x => new Choice<UpdateCheck>(x, translator[string.Format(CultureInfo.InvariantCulture, _updateCheckOptionKey, x)])).ToArray();
         }
         private void BuildAdvancedEditors()
         {
@@ -119,14 +125,16 @@ namespace TSN.PowerGuard.Views
             {
                 _customOutageSeconds = settings.CustomOutageSeconds;
                 _customWarningSeconds = settings.CustomWarningSeconds;
-                _upsMinutesBox.Text = Math.Max(1, (int)Math.Round(settings.UpsRuntimeSeconds / (double)_secondsPerMinute)).ToString(CultureInfo.InvariantCulture);
+                _shownUpsSeconds = settings.UpsRuntimeSeconds;
+                _shownUpsMinutes = Math.Max(1, _shownUpsSeconds / _secondsPerMinute).ToString(CultureInfo.InvariantCulture);
+                _upsMinutesBox.Text = _shownUpsMinutes;
                 _fastPresetRadio.IsChecked = settings.TimingPreset == TimingPreset.Fast;
                 _balancedPresetRadio.IsChecked = settings.TimingPreset == TimingPreset.Balanced;
                 _cautiousPresetRadio.IsChecked = settings.TimingPreset == TimingPreset.Cautious;
                 _customPresetRadio.IsChecked = settings.TimingPreset == TimingPreset.Custom;
                 _outageSecondsBox.Text = settings.OutageSeconds.ToString(CultureInfo.InvariantCulture);
                 _warningSecondsBox.Text = settings.WarningSeconds.ToString(CultureInfo.InvariantCulture);
-                _languageCombo.SelectedValue = settings.Language;
+                ShowLanguage(settings.Language);
                 _updateCheckCombo.SelectedValue = settings.UpdateCheck;
                 _beepCheck.IsChecked = settings.BeepEnabled;
                 _testModeCheck.IsChecked = settings.TestMode;
@@ -142,6 +150,13 @@ namespace TSN.PowerGuard.Views
                 _updating = false;
             }
         }
+        /// <summary>Selects a language. A saved language whose file is missing stays in the list, so that saving another setting does not change it.</summary>
+        private void ShowLanguage(string code)
+        {
+            var saved = _languages.FirstOrDefault(x => string.Equals(x.Key, code, StringComparison.OrdinalIgnoreCase));
+            _languageCombo.ItemsSource = saved == null && !string.IsNullOrWhiteSpace(code) ? _languages.Concat(new[] { new Choice<string>(code, code) }).ToArray() : _languages;
+            _languageCombo.SelectedValue = saved == null ? code : saved.Key;
+        }
         private string GetEditorValues() => CollectSettings(new PowerGuardSettings()).ToJson().ToString();
         private PowerGuardSettings CollectSettings() => CollectSettings(PowerGuardSettings.FromJson(_session.Settings.ToJson()));
         private PowerGuardSettings CollectSettings(PowerGuardSettings settings)
@@ -151,7 +166,9 @@ namespace TSN.PowerGuard.Views
                 settings.UpdateCheck = updateCheck;
             settings.BeepEnabled = _beepCheck.IsChecked == true;
             settings.TestMode = _testModeCheck.IsChecked == true;
-            if (int.TryParse(_upsMinutesBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes))
+            if (string.Equals(_upsMinutesBox.Text.Trim(), _shownUpsMinutes, StringComparison.Ordinal))
+                settings.UpsRuntimeSeconds = _shownUpsSeconds;
+            else if (int.TryParse(_upsMinutesBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes) && minutes <= _maximumMinutes)
                 settings.UpsRuntimeSeconds = Math.Max(1, minutes) * _secondsPerMinute;
             foreach (var definition in SettingCatalog.All.Where(x => !_primaryKeys.Contains(x.Key)))
                 ReadEditor(_advancedEditors[definition.Key], definition, settings);
@@ -172,6 +189,19 @@ namespace TSN.PowerGuard.Views
             settings.InternetProbeAddresses = (_probeAddressesBox.Text ?? string.Empty).Split(_probeSeparators, StringSplitOptions.RemoveEmptyEntries);
             return settings;
         }
+        private string DescribeInvalidNumber(string labelKey, string text, int minimum, int maximum) => int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) && value >= minimum && value <= maximum ? null : _session.Translator.Format(_invalidNumberKey, _session.Translator[labelKey], minimum, maximum);
+        private string DescribeInvalidNumber(string key, string text)
+        {
+            var definition = SettingCatalog.All.First(x => string.Equals(x.Key, key, StringComparison.Ordinal));
+            return DescribeInvalidNumber(string.Format(CultureInfo.InvariantCulture, _labelKey, key), text, definition.Minimum, definition.Maximum);
+        }
+        /// <summary>Lists the number boxes whose text is not a number in the allowed range. Their values would not be saved as they are shown.</summary>
+        private string[] FindInvalidNumbers() => new[]
+        {
+            DescribeInvalidNumber(_upsRuntimeNameKey, _upsMinutesBox.Text, 1, SettingCatalog.All.First(x => string.Equals(x.Key, nameof(PowerGuardSettings.UpsRuntimeSeconds), StringComparison.Ordinal)).Maximum / _secondsPerMinute),
+            DescribeInvalidNumber(nameof(PowerGuardSettings.OutageSeconds), _outageSecondsBox.Text),
+            DescribeInvalidNumber(nameof(PowerGuardSettings.WarningSeconds), _warningSecondsBox.Text)
+        }.Concat(SettingCatalog.All.Where(x => _advancedEditors.TryGetValue(x.Key, out var editor) && editor is TextBox).Select(x => DescribeInvalidNumber(x.Key, ((TextBox)_advancedEditors[x.Key]).Text))).Where(x => x != null).ToArray();
         private void UpdateDynamicWarnings()
         {
             var draft = CollectSettings();
@@ -287,15 +317,16 @@ namespace TSN.PowerGuard.Views
         }
         private void OnSaveCompleted(object sender, SaveResultEventArgs e)
         {
-            if (!_awaitingSave)
+            if (!ReferenceEquals(e.Requester, this))
                 return;
             _awaitingSave = false;
             _save.IsEnabled = true;
             var translator = _session.Translator;
+            var values = GetEditorValues();
             if (e.IsSaved)
             {
-                _dirty = false;
-                _shownValues = GetEditorValues();
+                if (!_dirty && (string.Equals(values, _sentValues, StringComparison.Ordinal) || string.Equals(values, _shownValues, StringComparison.Ordinal)))
+                    Show(_session.Settings);
                 var lines = new List<string> { "\u2713 " + translator["save.ok"] };
                 foreach (var note in e.Notes)
                     lines.Add("\u25B2 " + translator.Format(note));
@@ -305,6 +336,7 @@ namespace TSN.PowerGuard.Views
             }
             else
             {
+                _dirty |= string.Equals(values, _sentValues, StringComparison.Ordinal);
                 ShowMessage("\u2716 " + string.Join(Environment.NewLine, e.Errors.Select(x => translator.Format(x))), _alarmBrush);
             }
         }
@@ -332,14 +364,23 @@ namespace TSN.PowerGuard.Views
         /// <inheritdoc/>
         public bool Save()
         {
+            var invalid = FindInvalidNumbers();
+            if (invalid.Length > 0)
+            {
+                ShowMessage("\u2716 " + string.Join(Environment.NewLine, invalid), _alarmBrush);
+                return false;
+            }
             _languageBeforeSave = _session.Settings.Language;
             _awaitingSave = true;
             _save.IsEnabled = false;
-            if (_session.Send(IpcMessage.SaveSettings(CollectSettings())))
+            _sentValues = GetEditorValues();
+            _dirty = false;
+            if (_session.Save(this, CollectSettings()))
                 return true;
+            _dirty = true;
             _awaitingSave = false;
             _save.IsEnabled = true;
-            ShowMessage(_session.Translator["status.noService"], _alarmBrush);
+            ShowMessage("\u2716 " + _session.DescribeUnsent(), _alarmBrush);
             return false;
         }
         /// <inheritdoc/>

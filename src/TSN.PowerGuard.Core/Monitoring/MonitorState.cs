@@ -40,6 +40,8 @@
         /// <summary>A full check (including Wi-Fi scan or adapter wake) is in progress before deciding.</summary>
         Checking = 16,
         /// <summary>Protection waits because the computer is connected to a network that is not recognized as the home network.</summary>
-        UnknownNetwork = 17
+        UnknownNetwork = 17,
+        /// <summary>No device can be tested for a known reason that is not an outage: Windows does not allow Wi-Fi scanning, or the computer is on another network while the home network is still on the air. Protection stays active.</summary>
+        NotTestable = 18
     }
 }

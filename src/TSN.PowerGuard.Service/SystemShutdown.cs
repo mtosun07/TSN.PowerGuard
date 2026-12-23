@@ -60,10 +60,16 @@ namespace TSN.PowerGuard.Service
             }
         }
 
+        /// <summary>Prepares the text that Windows shows. A backslash at its end would escape the closing quotation mark, and the arguments after the text would become a part of it.</summary>
+        private static string CleanComment(string comment)
+        {
+            var text = (comment ?? string.Empty).Replace('"', '\'');
+            return (text.Length > _maximumCommentLength ? text.Substring(0, _maximumCommentLength) : text).TrimEnd('\\');
+        }
+
         public bool TryShutdown(bool forceCloseApplications, out string reason)
         {
-            var comment = (_comment() ?? string.Empty).Replace('"', '\'');
-            var arguments = string.Format(CultureInfo.InvariantCulture, _arguments, comment.Length > _maximumCommentLength ? comment.Substring(0, _maximumCommentLength) : comment) + (forceCloseApplications ? _forceArgument : string.Empty);
+            var arguments = string.Format(CultureInfo.InvariantCulture, _arguments, CleanComment(_comment())) + (forceCloseApplications ? _forceArgument : string.Empty);
             return TryRun(arguments, out reason);
         }
         /// <remarks>Whether the tool returns before the computer sleeps or only after it wakes up, an exit code other than zero within the wait means that hibernation was refused.</remarks>

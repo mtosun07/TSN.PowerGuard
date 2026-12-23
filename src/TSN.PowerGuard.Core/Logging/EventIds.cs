@@ -116,6 +116,8 @@
         public const string HibernationUnavailable = "PG2013";
         /// <summary>Hibernation could not be started; the computer is shut down instead. Value: the reason.</summary>
         public const string HibernationFailed = "PG2014";
+        /// <summary>No device can be tested for a known reason that is not an outage, so no warning is given; protection stays active.</summary>
+        public const string DevicesNotTestable = "PG2015";
         /// <summary>Internet connectivity was lost.</summary>
         public const string InternetConnectionLost = "PG2101";
         /// <summary>Internet connectivity returned. Value: the active network name.</summary>
@@ -136,6 +138,8 @@
         public const string InternetWatcherError = "PG2109";
         /// <summary>None of the tried networks had internet access and the computer is not connected to any network; backing off. Value: backoff minutes.</summary>
         public const string InternetAllFailedNoNetwork = "PG2110";
+        /// <summary>The original priority of a network adapter could not be restored; it is tried again until it succeeds.</summary>
+        public const string InternetMetricNotRestored = "PG2111";
         /// <summary>Settings from version 1.0 were backed up and migrated to version 2.0.</summary>
         public const string SettingsMigrated = "PG2201";
         /// <summary>The settings file exists but could not be read when the service started; it is tried again. Value: seconds between the attempts.</summary>
@@ -146,6 +150,10 @@
         public const string SettingsSaveFailed = "PG2204";
         /// <summary>The settings file could not be read when the service started, so the service uses its own copy and tries the file again. Value: the seconds between two attempts.</summary>
         public const string SettingsCopyUsed = "PG2205";
+        /// <summary>The settings file was missing, so it was written again from the copy the service keeps.</summary>
+        public const string SettingsRestored = "PG2206";
+        /// <summary>The data folder is not used, because it does not belong to the system or to an administrator, is a link, or can be changed by other users. Value: the path.</summary>
+        public const string DataFolderRefused = "PG2207";
         /// <summary>The channel to the applications could not be opened, so no warning can be shown; it is tried again. Value: the reason.</summary>
         public const string ChannelBlocked = "PG2301";
         /// <summary>The channel to the applications was opened after all.</summary>

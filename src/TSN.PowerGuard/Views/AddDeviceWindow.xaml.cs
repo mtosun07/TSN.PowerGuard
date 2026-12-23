@@ -26,7 +26,7 @@ namespace TSN.PowerGuard.Views
             _manualButton.Visibility = isAddressOnly ? Visibility.Collapsed : Visibility.Visible;
             _upsNote.Visibility = _manualButton.Visibility;
             Devices = Array.Empty<PowerDevice>();
-            Profiles = Array.Empty<string>();
+            Profiles = Array.Empty<KeyValuePair<string, string>>();
             Address = string.Empty;
         }
 
@@ -37,8 +37,8 @@ namespace TSN.PowerGuard.Views
         /// <summary>Gets a value indicating whether the user wants to describe a device by hand.</summary>
         public bool IsManual { get; private set; }
         public IReadOnlyList<PowerDevice> Devices { get; private set; }
-        /// <summary>Gets the Wi-Fi profiles that are also to be added to the networks of the internet watcher.</summary>
-        public IReadOnlyList<string> Profiles { get; private set; }
+        /// <summary>Gets the Wi-Fi profiles that are also to be added to the networks of the internet watcher, with the names of their networks.</summary>
+        public IReadOnlyList<KeyValuePair<string, string>> Profiles { get; private set; }
         public string Address { get; private set; }
 
 

@@ -43,7 +43,9 @@ namespace TSN.PowerGuard
         private static string Clean(string name)
         {
             var text = new string((name ?? string.Empty).Where(x => !char.IsControl(x)).ToArray()).Trim();
-            return text.Length > _maximumNameLength ? text.Substring(0, _maximumNameLength) : text;
+            if (text.Length <= _maximumNameLength)
+                return text;
+            return text.Substring(0, char.IsHighSurrogate(text[_maximumNameLength - 1]) ? _maximumNameLength - 1 : _maximumNameLength);
         }
         private static string ToHostName(string name, string address)
         {

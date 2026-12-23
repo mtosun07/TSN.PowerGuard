@@ -54,6 +54,7 @@ PrivilegesRequired=admin
 MinVersion=6.1sp1
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=no
+SetupMutex={#ServiceName}.Setup
 RestartApplications=no
 SetupIconFile=..\src\TSN.PowerGuard\Resources\App.ico
 WizardStyle=modern
@@ -65,6 +66,11 @@ OutputBaseFilename=TSN.PowerGuard-{#AppVersion}-Setup
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"; LicenseFile: "VersionTerms.txt"
 Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"; LicenseFile: "VersionTerms.tr.txt"
+
+; The Turkish texts of Inno Setup name the Next button, but the button on this page is Install.
+[Messages]
+tr.ReadyLabel2a=Kuruluma başlamak için Kur üzerine, ayarları gözden geçirip değiştirmek için Önceki üzerine tıklayın.
+tr.ReadyLabel2b=Kuruluma başlamak için Kur üzerine tıklayın.
 
 [CustomMessages]
 en.NetFrameworkMissing={#AppName} requires .NET Framework 4.8, which is not installed on this computer.%n%nOpen the download page now?
@@ -120,13 +126,33 @@ const
   ServiceAlreadyRunning = 1056;
   ServiceNotFound = 1060;
   ServiceNotRunning = 1062;
+  ServiceManagerConnect = 1;
+  ServiceQueryStatus = 4;
+  ServiceStopped = 1;
+  ServiceStopPending = 3;
   ServiceStopChecks = 60;
   ServiceStopDelay = 500;
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#AppGuid}_is1';
 
+type
+  TServiceStatus = record
+    ServiceType, CurrentState, ControlsAccepted, ExitCode, SpecificExitCode, CheckPoint, WaitHint: Cardinal;
+  end;
+
 var
   PreviousFolder: String;
   IsServiceStopped: Boolean;
+  IsApplicationClosed: Boolean;
+  IsInstalled: Boolean;
+
+function OpenServiceManager(Machine, Database, Access: Cardinal): Cardinal;
+  external 'OpenSCManagerW@advapi32.dll stdcall';
+function OpenService(Manager: Cardinal; Name: String; Access: Cardinal): Cardinal;
+  external 'OpenServiceW@advapi32.dll stdcall';
+function QueryServiceStatus(Service: Cardinal; var Status: TServiceStatus): Boolean;
+  external 'QueryServiceStatus@advapi32.dll stdcall';
+function CloseServiceHandle(Handle: Cardinal): Boolean;
+  external 'CloseServiceHandle@advapi32.dll stdcall';
 
 function HasCmdParam(const Name: String): Boolean;
 var
@@ -156,17 +182,44 @@ begin
   Result := RunHidden(ExpandConstant('{sys}\sc.exe'), 'query {#ServiceName}') = 0;
 end;
 
+function IsServiceRunning: Boolean;
+var
+  Manager, Service: Cardinal;
+  Status: TServiceStatus;
+begin
+  Result := False;
+  Manager := OpenServiceManager(0, 0, ServiceManagerConnect);
+  if Manager = 0 then
+    Exit;
+  Service := OpenService(Manager, '{#ServiceName}', ServiceQueryStatus);
+  if Service <> 0 then
+  begin
+    if QueryServiceStatus(Service, Status) then
+      Result := (Status.CurrentState <> ServiceStopped) and (Status.CurrentState <> ServiceStopPending);
+    CloseServiceHandle(Service);
+  end;
+  CloseServiceHandle(Manager);
+end;
+
+{ Remembers whether the service was running, so that a service an administrator had stopped is not started when nothing is
+  installed. }
 procedure StopService;
 begin
-  IsServiceStopped := ServiceExists;
+  IsServiceStopped := IsServiceRunning;
   if IsServiceStopped then
     RunHidden(ExpandConstant('{sys}\net.exe'), 'stop {#ServiceName}');
 end;
 
+{ The service starts the application again in the sessions in which it was running, if this setup closed it. }
 function StartService: Integer;
+var
+  Parameters: String;
 begin
   IsServiceStopped := False;
-  Result := RunHidden(ExpandConstant('{sys}\sc.exe'), 'start {#ServiceName} /reopen');
+  Parameters := 'start {#ServiceName}';
+  if IsApplicationClosed then
+    Parameters := Parameters + ' /reopen';
+  Result := RunHidden(ExpandConstant('{sys}\sc.exe'), Parameters);
   if Result = ServiceAlreadyRunning then
     Result := 0;
 end;
@@ -216,7 +269,8 @@ end;
 
 procedure CloseApplication;
 begin
-  RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#AppExe}');
+  if RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#AppExe}') = 0 then
+    IsApplicationClosed := True;
   Sleep(500);
 end;
 
@@ -249,9 +303,12 @@ begin
       ShellExecAsOriginalUser('open', NetFrameworkPage, '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
 end;
 
+{ If the data folder is not safe, the service must not start with Windows either. A setup that succeeds later turns the
+  automatic start on again. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ProgramFolder: String;
+  CanStartService: Boolean;
 begin
   ProgramFolder := ExpandConstant('{autopf}\{#AppName}');
   if CompareText(RemoveBackslashUnlessRoot(ExpandConstant('{app}')), ProgramFolder) <> 0 then
@@ -262,15 +319,19 @@ begin
   if not RegQueryStringValue(HKLM, UninstallKey, 'Inno Setup: App Path', PreviousFolder) or (CompareText(RemoveBackslashUnlessRoot(PreviousFolder), ProgramFolder) = 0) then
     PreviousFolder := '';
   StopService;
+  CanStartService := True;
   if WaitForServiceExit then
-  begin
-    CloseApplication;
-    Result := PrepareDataFolder(ExpandConstant('{commonappdata}\{#DataFolder}'));
-  end
+    Result := PrepareDataFolder(ExpandConstant('{commonappdata}\{#DataFolder}'), CanStartService)
   else
     Result := DescribeBlockedService;
-  if (Result <> '') and IsServiceStopped then
-    StartService;
+  if Result = '' then
+    CloseApplication
+  else if IsServiceStopped and CanStartService then
+    StartService
+  else if not CanStartService and ServiceExists then
+    RunHidden(ExpandConstant('{sys}\sc.exe'), 'config {#ServiceName} start= demand');
+  if Result <> '' then
+    IsServiceStopped := False;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -280,6 +341,7 @@ var
 begin
   if CurStep <> ssPostInstall then
     Exit;
+  IsInstalled := True;
   ResultCode := RegisterService;
   if ResultCode <> 0 then
     SuppressibleMsgBox(FmtMessage(CustomMessage('ServiceFailed'), [IntToStr(ResultCode)]), mbError, MB_OK, IDOK);
@@ -292,10 +354,16 @@ begin
   ExecAsOriginalUser(ExpandConstant('{app}\{#AppExe}'), LaunchParams, '', SW_SHOWNORMAL, ewNoWait, ResultCode);
 end;
 
+{ Undoes what was prepared when the setup is cancelled: the service is started again and with it the application. Without a
+  service to do that, the application is started here. }
 procedure DeinitializeSetup;
+var
+  ResultCode: Integer;
 begin
   if IsServiceStopped then
-    StartService;
+    StartService
+  else if IsApplicationClosed and not IsInstalled then
+    ExecAsOriginalUser(ExpandConstant('{app}\{#AppExe}'), '--tray', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -303,7 +371,8 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     StopService;
-    WaitForServiceExit;
+    if WaitForServiceExit then
+      RunHidden(ExpandConstant('{app}\{#ServiceExe}'), '--restore-network');
     RunHidden(ExpandConstant('{sys}\sc.exe'), 'delete {#ServiceName}');
     CloseApplication;
   end

@@ -377,6 +377,176 @@ namespace TSN.PowerGuard.Tests.Monitoring
             }
         }
         [TestMethod]
+        public void Tick_WiredComputerWithoutWifiLosesTheModem_StillDetectsTheOutage()
+        {
+            var settings = new PowerGuardSettings { Devices = new[] { new PowerDevice("modem", "Modem", true, true, _modemIp, null, false, null, null, false, null) } };
+            using (var harness = new MonitorHarness(settings) { HasWifiHardware = false, WifiAdapterEnabled = false, EthernetMediaConnected = true })
+            {
+                harness.Up.Add(_modemIp);
+                harness.RunUntil(5);
+                harness.Up.Clear();
+                harness.EthernetMediaConnected = false;
+                harness.RunUntil(115);
+                Assert.AreEqual(1, harness.PresentCount);
+            }
+        }
+        [TestMethod]
+        public void Tick_ChannelIsClosedAndWakingIsNotDueYet_LooksAgainAfterThePollInterval()
+        {
+            var settings = new PowerGuardSettings { WakeClosedAdapters = true, RestoreWokenAdapters = true, WakeCheckIntervalSeconds = 3600, Devices = new[] { new PowerDevice("modem", "Modem", true, true, _modemIp, null, false, null, null, false, null) } };
+            using (var harness = new MonitorHarness(settings) { WifiSoftwareOn = false, EthernetEnabled = false })
+            {
+                harness.OnWake = h => h.Up.Add(_modemIp);
+                harness.RunUntil(20);
+                Assert.IsFalse(harness.WifiSoftwareOn);
+                harness.OnWake = null;
+                harness.Up.Clear();
+                harness.WifiSoftwareOn = true;
+                harness.RunUntil(140);
+                Assert.AreEqual(1, harness.PresentCount);
+            }
+        }
+        [TestMethod]
+        public void Tick_OneAdapterCannotBeOpenedDuringAnOutage_StillClosesTheOneThatWasOpened()
+        {
+            var settings = new PowerGuardSettings { WakeClosedAdapters = true, RestoreWokenAdapters = true, Devices = new[] { new PowerDevice("modem", "Modem", true, true, _modemIp, null, false, null, null, false, null) } };
+            using (var harness = new MonitorHarness(settings) { WifiSoftwareOn = false, EthernetEnabled = false })
+            {
+                harness.FailedAdapters.Add(MonitorHarness.EthernetAdapterId);
+                harness.RunUntil(200);
+                CollectionAssert.AreEqual(new[] { new WokenAdapterRecord(MonitorHarness.WifiInterfaceId.ToString("D"), WokenTargetKind.WifiRadio) }, harness.PersistedWoken);
+                Assert.AreEqual(1, harness.Count("PG2003"));
+                harness.Up.Add(_modemIp);
+                harness.RunUntil(220);
+                Assert.IsFalse(harness.WifiSoftwareOn);
+                Assert.AreEqual(1, harness.Count("PG2004"));
+            }
+        }
+        [TestMethod]
+        public void Tick_WifiOnlyDevicesAndWindowsDeniesScanning_DoesNotStartAnOutageThatWasNeverMeasured()
+        {
+            var settings = new PowerGuardSettings { Devices = new[] { new PowerDevice("modem", "Modem", true, false, null, null, true, _homeSsid, null, false, null) } };
+            using (var harness = new MonitorHarness(settings) { DenyScanAccess = true })
+            {
+                harness.RunUntil(600);
+                Assert.AreEqual(0, harness.PresentCount);
+                Assert.AreEqual(0, harness.ShutdownRequests.Count);
+                Assert.IsTrue(harness.Status.Armed);
+            }
+        }
+        [DataTestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void Tick_ScanningIsDeniedAndTheConfirmedConnectionIsLost_StartsAnOutageAlsoAfterAPause(bool paused)
+        {
+            var settings = new PowerGuardSettings { Devices = new[] { new PowerDevice("modem", "Modem", true, false, null, null, true, _homeSsid, null, false, null) } };
+            using (var harness = CreateConnected(settings))
+            {
+                harness.DenyScanAccess = true;
+                harness.RunUntil(5);
+                Assert.AreEqual(MonitorState.Normal, harness.Status.State);
+                harness.WifiConnected = false;
+                harness.RunUntil(110);
+                Assert.AreEqual(1, harness.PresentCount);
+                if (!paused)
+                    return;
+                harness.PauseWarning(TimeSpan.FromMinutes(5));
+                harness.RunUntil(520);
+                Assert.AreEqual(2, harness.PresentCount);
+            }
+        }
+        [TestMethod]
+        public void Tick_ScanningIsDeniedAndTheConnectionComesBackWithoutItsName_EndsTheOutageThatWasNeverMeasured()
+        {
+            var settings = new PowerGuardSettings { Devices = new[] { new PowerDevice("modem", "Modem", true, false, null, null, true, _homeSsid, null, false, null) } };
+            using (var harness = CreateConnected(settings))
+            {
+                harness.DenyScanAccess = true;
+                harness.RunUntil(5);
+                harness.WifiConnected = false;
+                harness.RunUntil(110);
+                Assert.AreEqual(AlertKind.Warning, harness.Status.Alert);
+                harness.WifiConnected = true;
+                harness.ConnectedSsid = string.Empty;
+                harness.ConnectedBssid = string.Empty;
+                harness.RunUntil(300);
+                Assert.AreEqual(MonitorState.NotTestable, harness.Status.State);
+                Assert.AreEqual(0, harness.ShutdownRequests.Count);
+            }
+        }
+        [TestMethod]
+        public void Tick_ChannelIsClosedDuringTheWarningAndCannotBeOpened_EndsTheWarningWithTheChecks()
+        {
+            var settings = new PowerGuardSettings { WakeClosedAdapters = true, Devices = new[] { new PowerDevice("modem", "Modem", true, true, _modemIp, null, false, null, null, false, null) } };
+            using (var harness = CreateConnected(settings))
+            {
+                harness.RunUntil(5);
+                harness.Up.Clear();
+                harness.RunUntil(110);
+                Assert.AreEqual(AlertKind.Warning, harness.Status.Alert);
+                harness.FailWakeOperations = true;
+                harness.WifiSoftwareOn = false;
+                harness.EthernetEnabled = false;
+                harness.RunUntil(600);
+                Assert.AreEqual(AlertKind.None, harness.Status.Alert);
+                Assert.AreEqual(MonitorState.LocalNetworkOff, harness.Status.State);
+            }
+        }
+        [TestMethod]
+        public void Tick_WokenRadioCannotBeClosedAtStartup_IsClosedLater()
+        {
+            var settings = new PowerGuardSettings { WakeClosedAdapters = true, RestoreWokenAdapters = true, Devices = new[] { new PowerDevice("modem", "Modem", true, true, _modemIp, null, false, null, null, false, null) } };
+            using (var harness = new MonitorHarness(settings, TimeSpan.Zero, new[] { new WokenAdapterRecord(MonitorHarness.WifiInterfaceId.ToString("D"), WokenTargetKind.WifiRadio) }) { FailWakeOperations = true })
+            {
+                harness.Up.Add(_modemIp);
+                harness.RunUntil(5);
+                Assert.IsTrue(harness.WifiSoftwareOn);
+                Assert.AreEqual(1, harness.PersistedWoken.Count);
+                harness.FailWakeOperations = false;
+                harness.RunUntil(30);
+                Assert.IsFalse(harness.WifiSoftwareOn);
+                Assert.AreEqual(0, harness.PersistedWoken.Count);
+            }
+        }
+        [TestMethod]
+        public void Tick_ComputerMovesToAnotherNetworkAtHome_WaitsWhileTheHomeNetworkIsOnTheAir()
+        {
+            var settings = new PowerGuardSettings { OtherWifiNames = new[] { _hotspotSsid }, Devices = new[] { new PowerDevice("cam", "Camera", true, true, _cameraIp, null, false, null, null, false, null) } };
+            using (var harness = CreateConnected(settings))
+            {
+                harness.RunUntil(5);
+                harness.TakeEvents();
+                harness.ConnectedSsid = _hotspotSsid;
+                harness.ConnectedBssid = _otherBssid;
+                harness.Up.Clear();
+                Broadcast(harness, _homeSsid, _hotspotSsid);
+                harness.RunUntil(1000);
+                Assert.AreEqual(0, harness.PresentCount);
+                Assert.IsTrue(harness.Status.Armed);
+                Assert.AreEqual(1, harness.TakeEvents().Length);
+                Broadcast(harness, _hotspotSsid);
+                harness.RunUntil(1130);
+                Assert.AreEqual(1, harness.PresentCount);
+            }
+        }
+        [TestMethod]
+        public void Tick_OutageWasMeasuredBeforeTheComputerMovedToAnotherNetwork_GoesOnAlthoughTheHomeNetworkIsHeard()
+        {
+            var settings = new PowerGuardSettings { OtherWifiNames = new[] { _hotspotSsid }, Devices = new[] { new PowerDevice("cam", "Camera", true, true, _cameraIp, null, false, null, null, false, null) } };
+            using (var harness = CreateConnected(settings))
+            {
+                harness.RunUntil(5);
+                harness.Up.Clear();
+                harness.RunUntil(40);
+                harness.ConnectedSsid = _hotspotSsid;
+                harness.ConnectedBssid = _otherBssid;
+                Broadcast(harness, _homeSsid, _hotspotSsid);
+                harness.RunUntil(170);
+                Assert.AreEqual(1, harness.PresentCount);
+                Assert.AreEqual(1, harness.ShutdownRequests.Count);
+            }
+        }
+        [TestMethod]
         public void Tick_WifiLocationAccessDenied_LogsOnceAndMarksStatusWithoutCrashing()
         {
             var settings = new PowerGuardSettings

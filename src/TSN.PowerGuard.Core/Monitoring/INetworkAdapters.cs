@@ -28,15 +28,19 @@ namespace TSN.PowerGuard.Monitoring
         /// <param name="enabled"><see langword="true"/> to enable; <see langword="false"/> to disable.</param>
         /// <returns><see langword="true"/> if the operation succeeded; otherwise <see langword="false"/>.</returns>
         bool SetAdapterEnabled(string adapterId, bool enabled);
-        /// <summary>Temporarily gives a physical adapter the highest IPv4 route priority without altering automatic settings permanently.</summary>
+        /// <summary>Reads the current IPv4 route priority of an adapter.</summary>
         /// <param name="adapterId">The adapter identifier.</param>
-        /// <param name="previousState">When the method returns <see langword="true"/>, the previous metric state to restore later.</param>
-        /// <returns><see langword="true"/> if the metric was read and lowered; otherwise <see langword="false"/>.</returns>
-        bool TryApplyLowMetric(string adapterId, out MetricOverrideRecord previousState);
-        /// <summary>Restores a previously saved IPv4 adapter metric state.</summary>
-        /// <param name="state">The state captured before the temporary override.</param>
-        /// <returns><see langword="true"/> if restored; otherwise <see langword="false"/>.</returns>
-        bool TryRestoreMetric(MetricOverrideRecord state);
+        /// <param name="record">When the method returns <see langword="true"/>, the priority, with which it can be restored later.</param>
+        /// <returns><see langword="true"/> if the priority was read; otherwise <see langword="false"/>.</returns>
+        bool TryReadMetric(string adapterId, out MetricOverrideRecord record);
+        /// <summary>Gives an adapter the highest IPv4 route priority. Windows keeps the change until it is undone, so the caller reads and persists the original priority first.</summary>
+        /// <param name="adapterId">The adapter identifier.</param>
+        /// <returns><see langword="true"/> if the priority was changed; otherwise <see langword="false"/>.</returns>
+        bool TryApplyLowMetric(string adapterId);
+        /// <summary>Restores a previously read IPv4 route priority. The adapter is found by its identifier, because Windows can give its index to another adapter after a restart.</summary>
+        /// <param name="record">The priority read before the change.</param>
+        /// <returns><see langword="true"/> if restored; <see langword="false"/> if the adapter is not present or refuses the change.</returns>
+        bool TryRestoreMetric(MetricOverrideRecord record);
         /// <summary>Returns the IPv4 hosts that Windows currently has a hardware address for.</summary>
         /// <returns>The hosts seen on physical adapters. Hosts contacted a while ago can still be listed.</returns>
         IReadOnlyList<ArpNeighborInfo> GetLanNeighbors();

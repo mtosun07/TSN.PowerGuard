@@ -102,7 +102,7 @@ namespace TSN.PowerGuard.Net
                 var count = Math.Min(data.ReadInt32(0), _maximumRadioCount);
                 if (count <= 0)
                     return false;
-                var updatedAny = false;
+                var isComplete = true;
                 var buffer = Marshal.AllocHGlobal(Marshal.SizeOf<NativeMethods.WlanPhyRadioState>());
                 try
                 {
@@ -113,21 +113,18 @@ namespace TSN.PowerGuard.Net
                             return false;
                         var target = turnOn ? _radioOn : _radioOff;
                         if (current.SoftwareRadioState == target)
-                        {
-                            updatedAny = true;
                             continue;
-                        }
                         var next = new NativeMethods.WlanPhyRadioState { PhyIndex = current.PhyIndex, SoftwareRadioState = target, HardwareRadioState = 0 };
                         Marshal.StructureToPtr(next, buffer, false);
-                        if (NativeMethods.WlanSetInterface(client, ref interfaceId, _radioStateOperation, Marshal.SizeOf<NativeMethods.WlanPhyRadioState>(), buffer, IntPtr.Zero) == 0)
-                            updatedAny = true;
+                        if (NativeMethods.WlanSetInterface(client, ref interfaceId, _radioStateOperation, Marshal.SizeOf<NativeMethods.WlanPhyRadioState>(), buffer, IntPtr.Zero) != 0)
+                            isComplete = false;
                     }
                 }
                 finally
                 {
                     Marshal.FreeHGlobal(buffer);
                 }
-                return updatedAny;
+                return isComplete;
             }
         }
 

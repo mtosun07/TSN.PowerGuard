@@ -65,19 +65,18 @@ namespace TSN.PowerGuard
                 case MonitorState.Checking:
                 case MonitorState.Arming:
                 case MonitorState.UnknownNetwork:
+                case MonitorState.NotTestable:
                 case MonitorState.LocalNetworkOff:
                     return StatusLevel.Attention;
                 case MonitorState.None:
                 case MonitorState.Disabled:
-                    if (!status.InternetWatcherEnabled || status.InternetState == InternetState.Disabled || status.InternetState == InternetState.None)
-                        return StatusLevel.None;
-                    break;
+                    return status.InternetState == InternetState.Checking ? StatusLevel.Normal : GetInternetLevel(status);
             }
             if (status.OnBackupNetwork && status.InternetWatcherEnabled && status.InternetState == InternetState.BackupOnline)
                 return StatusLevel.BackupNetwork;
             if (status.InternetWatcherEnabled && (status.InternetState == InternetState.Offline || status.InternetState == InternetState.Paused || status.InternetState == InternetState.Switching))
                 return StatusLevel.Attention;
-            return status.State == MonitorState.Disabled ? StatusLevel.None : StatusLevel.Normal;
+            return StatusLevel.Normal;
         }
         public static StatusLevel GetPowerLevel(MonitorStatus status)
         {
@@ -181,9 +180,11 @@ namespace TSN.PowerGuard
             var status = session.Status;
             if (status == null)
                 return DescribeState(session);
-            if (status.OnBackupNetwork && status.InternetWatcherEnabled && status.InternetState == InternetState.BackupOnline && status.State == MonitorState.Normal)
-                return translator[_trayBackupPrefixKey] + ": " + status.ActiveNetworkName;
-            return DescribeState(session);
+            var isPowerOff = status.State == MonitorState.None || status.State == MonitorState.Disabled;
+            var internetLevel = status.InternetState == InternetState.Checking ? StatusLevel.Normal : GetInternetLevel(status);
+            if (!status.InternetWatcherEnabled || internetLevel == StatusLevel.None || !(isPowerOff || (status.State == MonitorState.Normal && internetLevel != StatusLevel.Normal)))
+                return DescribeState(session);
+            return internetLevel == StatusLevel.BackupNetwork ? translator[_trayBackupPrefixKey] + ": " + status.ActiveNetworkName : DescribeInternetState(session);
         }
     }
 }

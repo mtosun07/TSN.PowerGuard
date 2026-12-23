@@ -68,9 +68,8 @@ namespace TSN.PowerGuard.Logging
         private void Rotate()
         {
             var file = new FileInfo(_path);
-            if (!file.Exists)
-                Directory.CreateDirectory(file.DirectoryName);
-            else if (file.Length > (long)_maxKilobytes * _bytesPerKilobyte)
+            DataFolder.Prepare(file.DirectoryName);
+            if (file.Exists && file.Length > (long)_maxKilobytes * _bytesPerKilobyte)
             {
                 try
                 {

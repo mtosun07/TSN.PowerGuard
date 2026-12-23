@@ -111,6 +111,7 @@ namespace TSN.PowerGuard.Views
                 case EventIds.ShutdownRetried:
                 case EventIds.PowerWatcherError:
                 case EventIds.SettingsUnreadable:
+                case EventIds.DataFolderRefused:
                 case EventIds.SettingsSaveFailed:
                 case EventIds.ChannelBlocked:
                 case EventIds.UpsLimitReached:
@@ -123,6 +124,9 @@ namespace TSN.PowerGuard.Views
                 case EventIds.WifiLocationDenied:
                 case EventIds.OtherDeviceAtAddress:
                 case EventIds.UnknownNetwork:
+                case EventIds.DevicesNotTestable:
+                case EventIds.InternetMetricNotRestored:
+                case EventIds.SettingsRestored:
                 case EventIds.SingleUplink:
                 case EventIds.Paused:
                 case EventIds.InternetPaused:

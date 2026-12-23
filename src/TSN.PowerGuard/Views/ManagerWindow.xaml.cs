@@ -1,5 +1,6 @@
 ﻿using System;
 using System.ComponentModel;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -34,6 +35,7 @@ namespace TSN.PowerGuard.Views
             _session.SaveCompleted += OnSaveCompleted;
             _session.SettingsChanged += OnSettingsChanged;
             ApplyAccess();
+            _session.StatusChanged += OnStatusChanged;
             SourceInitialized += OnSourceInitialized;
             ContentRendered += OnContentRendered;
         }
@@ -53,6 +55,8 @@ namespace TSN.PowerGuard.Views
         private bool _skipsQuestions;
         private bool _isLeaving;
         private bool _wizardChecked;
+        private bool _opensWizardAfterSave;
+        private bool _isRendered;
 
         /// <summary>Gets a value indicating whether the application is to end when this window is closed.</summary>
         public bool EndsApplication { get; private set; }
@@ -122,9 +126,38 @@ namespace TSN.PowerGuard.Views
             _isLeaving = true;
             Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => LeaveFor(target)));
         }
+        /// <summary>Lets the window close after the answer to a save that is still open, so that a refusal can be seen. A second attempt closes it at once.</summary>
+        private bool WaitForSave()
+        {
+            var tab = _tabs.Items.OfType<TabItem>().FirstOrDefault(x => ReferenceEquals(x.Content, _session.PendingSaveRequester));
+            if (tab == null || (_savingTab != null && _closesAfterSave))
+                return false;
+            _savingTab = tab;
+            _closesAfterSave = true;
+            return true;
+        }
+        /// <summary>Asks about the unsaved changes of every tab before the window closes; a save that failed can leave changes on a tab that is not shown.</summary>
+        private bool TryLeaveAllTabs()
+        {
+            foreach (var tab in new[] { _currentTab }.Concat(_tabs.Items.OfType<TabItem>()).Distinct().ToArray())
+            {
+                if (!(tab.Content is IEditorView view) || !view.HasUnsavedChanges)
+                    continue;
+                ShowTab(tab);
+                if (!TryLeaveCurrentTab(true))
+                    return false;
+            }
+            return true;
+        }
         private void OnSaveCompleted(object sender, SaveResultEventArgs e)
         {
-            if (_savingTab == null)
+            if (_opensWizardAfterSave && _session.PendingSaveRequester == null)
+            {
+                _opensWizardAfterSave = false;
+                if (e.IsSaved)
+                    Dispatcher.BeginInvoke(new Action(ShowWizard));
+            }
+            if (_savingTab == null || !ReferenceEquals(e.Requester, _savingTab.Content))
                 return;
             var tab = _savingTab;
             _savingTab = null;
@@ -157,18 +190,35 @@ namespace TSN.PowerGuard.Views
             Left = area.Left + Math.Max(0D, (area.Width - Width) * 0.5D);
             Top = area.Top + Math.Max(0D, (area.Height - Height) * 0.5D);
         }
-        private void OnContentRendered(object sender, EventArgs e)
+        /// <summary>Opens the wizard at the first start. The service tells whether the user may change the settings before it sends the first status.</summary>
+        private void CheckFirstStart()
         {
-            if (_wizardChecked)
+            var status = _session.Status;
+            if (_wizardChecked || !_isRendered || status == null)
                 return;
             _wizardChecked = true;
-            var status = _session.Status;
-            if (_session.CanChange && !_session.Settings.WizardCompleted && (status == null || status.Alert == AlertKind.None))
-                OpenWizard();
+            if (_session.CanChange && !_session.Settings.WizardCompleted && status.Alert == AlertKind.None)
+                Dispatcher.BeginInvoke(new Action(OpenWizard));
         }
+        private void OnContentRendered(object sender, EventArgs e)
+        {
+            _isRendered = true;
+            CheckFirstStart();
+        }
+        private void OnStatusChanged(object sender, EventArgs e) => CheckFirstStart();
+        /// <summary>Opens the setup wizard. It copies the settings when it opens, so it waits for the answer to a save that is still open.</summary>
         private void OpenWizard()
         {
             if (!_session.CanChange || !TryLeaveCurrentTab(false))
+                return;
+            if (_session.PendingSaveRequester == null)
+                ShowWizard();
+            else
+                _opensWizardAfterSave = true;
+        }
+        private void ShowWizard()
+        {
+            if (!IsVisible || !_session.CanChange)
                 return;
             var wizard = new SetupWizardWindow(_session) { Owner = this };
             wizard.ShowDialog();
@@ -177,7 +227,7 @@ namespace TSN.PowerGuard.Views
         protected override void OnClosing(CancelEventArgs e)
         {
             base.OnClosing(e);
-            if (!e.Cancel && !_skipsQuestions && !TryLeaveCurrentTab(true))
+            if (!e.Cancel && !_skipsQuestions && (WaitForSave() || !TryLeaveAllTabs()))
                 e.Cancel = true;
         }
         protected override void OnClosed(EventArgs e)
@@ -208,6 +258,7 @@ namespace TSN.PowerGuard.Views
         {
             _session.SaveCompleted -= OnSaveCompleted;
             _session.SettingsChanged -= OnSettingsChanged;
+            _session.StatusChanged -= OnStatusChanged;
             _home.Detach();
             _devices.Detach();
             _networks.Detach();

@@ -21,6 +21,7 @@ PowerGuard runs two independent watchers:
 |---|---|---|
 | At least one watched device responds (network, fresh Wi-Fi or direct cable) | Mains power is on | None |
 | Computer switched to another Wi-Fi network; a watched device's Wi-Fi broadcast is still seen | Mains power is on | None, logged once (`PG2001`); dependent devices marked "currently unknown" |
+| No device can be checked, and nothing points to an outage: devices are watched only by their Wi-Fi broadcasts and Windows does not allow scanning, or the computer is on another network while the home network is still on the air | Unknown | None, logged once (`PG2015`); protection stays active |
 | No power signal after a full check (`OutageSeconds`, default `90 s`) | Power outage suspected | Warning window (`WarningSeconds`, default `60 s`) and safe shutdown |
 | Internet check fails (when enabled) | Internet access lost | Notify only (default) or try next network in **My Networks** (`1 / 5 / 15 min` backoff if none works) |
 
@@ -37,7 +38,7 @@ With the default **Balanced** settings (`90 s` wait / `60 s` countdown):
 6. Otherwise the computer shuts down cleanly. By default, programs that block the shutdown are closed by force, so that the shutdown cannot stall while the battery runs down. With **Hibernate instead of shutting down** (off by default), the computer hibernates instead; see [Hibernation](#hibernation).
 7. If the computer is still running and no watched device responds 2 minutes after the shutdown or hibernation was requested (30 seconds if Windows refused to start the shutdown), the outage count does not start again: the shutdown is requested again at once, programs are closed by force even when **Force programs to close** is off, and hibernation is not tried again (`PG1050`).
 
-**Shutdown at the UPS limit (optional, off by default):** after "I will shut down myself", the computer can still be shut down shortly before the UPS runtime is used up. A final warning with a countdown is shown first. It can be stopped; the UPS limit is then no longer applied during that outage.
+**Shutdown at the UPS limit (optional, off by default):** after "I will shut down myself", the computer can still be shut down shortly before the UPS runtime is used up. A final warning with a countdown is shown first. It can be stopped; the UPS limit is then no longer applied during that outage. The limit is counted from the first sign of the outage, also when a pause was chosen in between.
 
 ### Reminders after "I will shut down myself"
 
@@ -129,7 +130,7 @@ The setup:
 - starts the application in the notification area at every sign-in,
 - adds a **TSN PowerGuard** shortcut to the Start menu and, if selected, to the desktop.
 
-On first start, the default gateway is pre-populated and the 3-step setup wizard helps select mains-powered devices and internet networks without typing. Version 1.0 `config.json` files are backed up to `config.v1.bak.json` and migrated without data loss. Running a newer setup updates the program files and keeps existing settings. The setup stops the service and closes the application while it replaces the files; afterwards the service runs again, also if the setup was cancelled or failed, and starts the application in the active sessions of the other signed-in users in which it was running.
+On first start, the default gateway is pre-populated and the 3-step setup wizard helps select mains-powered devices and internet networks without typing. Version 1.0 `config.json` files are backed up to `config.v1.bak.json` and migrated without data loss. Running a newer setup updates the program files and keeps existing settings. The setup stops the service and closes the application while it replaces the files; afterwards the service runs again, and starts the application in the sessions of the other signed-in users in which it was running, also while another user is at the computer. If the setup is cancelled or fails, the service is started again only if it was running before. Only one setup can run at a time in a Windows session.
 
 ## First steps
 
@@ -223,6 +224,10 @@ Every mains-powered device belongs under **My Devices**. Any positive signal con
 
 Settings are stored in `%ProgramData%\TSN.PowerGuard\config.json` (version 2 schema). When a 1.0 file is loaded, it is backed up to `config.v1.bak.json` and migrated automatically. Settings are applied within one check interval without restarting the service.
 
+**Resetting the settings:** if `config.json` is missing, the service writes it again from its copy, `config.last.json` (`PG2206`), so that a lost file does not turn off the protection. To start with new settings, stop the service, delete **both** files and start the service again.
+
+**Addresses:** the IP address of a device or of an external check must be written in full (`192.168.0.10`, not `192.168.10`) and must belong to a single other host. Addresses in other forms that an earlier version saved are still used, but have to be corrected before the settings can be saved again.
+
 ## Event log
 
 Every event has a fixed ID. Each line of `log.txt` holds four tab-separated fields:
@@ -290,6 +295,7 @@ The description is written in the language selected at that moment, so the file 
 | PG2012 | The computer is being hibernated |
 | PG2013 | Hibernation was chosen but is not turned on in Windows; shutting down instead |
 | PG2014 | Hibernation could not be started; shutting down instead |
+| PG2015 | No device can be checked, but nothing points to an outage; no warning is given and protection stays active |
 | PG2101 | Internet access lost |
 | PG2102 | Internet access restored |
 | PG2103 | Trying next network in priority list |
@@ -297,14 +303,17 @@ The description is written in the language selected at that moment, so the file 
 | PG2105 | Network connected but has no internet access |
 | PG2106 | No configured network has internet access; backing off |
 | PG2107 | Internet watcher paused |
-| PG2108 | Temporary wired network priority restored |
+| PG2108 | Temporary network priority restored |
 | PG2109 | Unexpected error in the internet watcher; the check is repeated shortly |
 | PG2110 | No configured network has internet access and no network is connected; backing off |
+| PG2111 | The previous priority of a network adapter could not be restored, for example because it is unplugged; it is tried again until it succeeds |
 | PG2201 | Settings from version 1.0 backed up and migrated to version 2.0 |
 | PG2202 | The settings file could not be read when the service started, and there is no copy of the last settings; the computer is not protected, and the file is tried again every 5 seconds |
 | PG2203 | The settings file was read after all; protection continues with the saved settings |
 | PG2204 | The settings could not be saved; the previous settings stay in effect |
 | PG2205 | The settings file could not be read when the service started; protection continues with the copy of the last settings, and the file is tried again every 5 seconds |
+| PG2206 | The settings file was missing and was written again from the copy of the last settings |
+| PG2207 | The data folder is not used, because it does not belong to an administrator, is a link, or can be changed by other users; only the router is watched, and settings are not saved. Also written to the Windows event log (Application) |
 | PG2301 | The channel to the application could not be opened, for example because another program uses its name; warnings cannot be shown until it opens, but the computer is still shut down in an outage |
 | PG2302 | The channel to the application is open again |
 | PG2303 | More requests from users who are not administrators were refused; the count covers one minute |
@@ -320,14 +329,14 @@ The description is written in the language selected at that moment, so the file 
 | `%ProgramFiles%\TSN PowerGuard\lang\` | Language files |
 | `%ProgramFiles%\TSN PowerGuard\LICENSE.txt`, `TERMS.txt`, `TERMS.tr.txt` | License and the terms of use of the installed version |
 | `%ProgramData%\TSN.PowerGuard\config.json` | Settings (version 2 schema; `config.v1.bak.json` backup if migrated) |
-| `%ProgramData%\TSN.PowerGuard\config.last.json` | Copy of the last settings, used by the service when `config.json` cannot be read |
+| `%ProgramData%\TSN.PowerGuard\config.last.json` | Copy of the last settings, used by the service when `config.json` cannot be read or is missing |
 | `%ProgramData%\TSN.PowerGuard\log.txt`, `log.old.txt` | Event log (local time, `yyyy-MM-dd HH:mm:ss`) |
 | `%ProgramData%\TSN.PowerGuard\devices.json` | Learned device identities (hardware address and current IP address), written only by the service |
-| `%ProgramData%\TSN.PowerGuard\state.json` | Active pauses (and whether a pause ends when power returns), temporary woken adapter state, and wired metric override state |
+| `%ProgramData%\TSN.PowerGuard\state.json` | Active pauses (and whether a pause ends when power returns), temporary woken adapter state, and the original priority of network adapters whose priority is changed temporarily |
 | `%ProgramData%\TSN.PowerGuard\sessions.json` | While the service is stopped: the Windows sessions in which the application was running, so that it can be started there again after an update |
 | `%LOCALAPPDATA%\TSN.PowerGuard\update.json` | Per user: the time of the last automatic update check and the last announced version |
 
-The data folder can be read by every user and written only by the system and by administrators; `config.last.json` can be read only by them as well. At every update, the setup creates the folder again with these permissions, copies the files listed above into it and removes the old folder. Other files are not copied; if there are any, the old folder is kept under another name, and the setup shows its name. If the folder or a file in it is open in another program, the setup stops before it changes anything. A folder at that place that does not belong to an administrator, or that is a link to another place, is renamed and not used. The application talks to the service over a local named pipe that cannot be reached from the network; who may do what is described under [Security model](#security-model).
+The data folder can be read by every user and written only by the system and by administrators; `config.last.json` can be read only by them as well. At every update, the setup creates a new folder with these permissions, copies the files listed above into it, exchanges the two folders in one step and removes the old one. Other files are not copied; if there are any, the old folder is kept under another name, and the setup shows its name. If the folder or a file in it is open in another program, the setup stops before it changes anything. It also stops if neither `config.json` nor its copy can be taken over, for example because the file is a link, so that no update loses the settings. A folder at that place that does not belong to an administrator, or that is a link to another place, is renamed and not used. The service checks the folder in the same way whenever it reads or writes it, creates it with these permissions if it is missing, and does not use one that fails the check (`PG2207`); running the setup again renews the folder. Changing the permissions of the folder so that other accounts can write to it has the same effect. The application talks to the service over a local named pipe that cannot be reached from the network; who may do what is described under [Security model](#security-model).
 
 All times are local system time. The manager shows dates and times in the system's regional format.
 
@@ -343,7 +352,7 @@ Key lookups and language-code comparisons are ordinal and culture-independent, s
 
 ## Uninstall
 
-Use **Apps** (or **Programs and Features**) in Windows, and choose **TSN PowerGuard**. This stops and removes the service, the automatic start, the program folder and the shortcuts. The uninstaller asks whether the settings and the event log are to be removed as well; they are kept by default. Removing them also removes the update check file of the user who runs the uninstaller; the same file of other users stays in their profiles.
+Use **Apps** (or **Programs and Features**) in Windows, and choose **TSN PowerGuard**. This stops and removes the service, the automatic start, the program folder and the shortcuts. A network priority that was changed temporarily is restored. The uninstaller asks whether the settings and the event log are to be removed as well; they are kept by default. Removing them also removes the update check file of the user who runs the uninstaller; the same file of other users stays in their profiles.
 
 ## Security model
 
@@ -415,7 +424,7 @@ In PowerShell:
 ```powershell
 git clone https://github.com/mtosun07/TSN.PowerGuard.git
 cd TSN.PowerGuard
-git checkout v2.5.1
+git checkout v2.6.0
 dotnet build TSN.PowerGuard.sln -c Release
 dotnet test TSN.PowerGuard.sln -c Release --no-build
 & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\TSN.PowerGuard.iss
@@ -459,7 +468,11 @@ For development, the service can be run in a console window with `TSN.PowerGuard
 - **Short outages:** if power returns after the computer has shut down but before the UPS battery runs out, the computer stays off, because its power supply never lost power. The BIOS "restore on AC power loss" option does not help in this case. A scheduled BIOS wake-up (RTC alarm) can be used instead.
 - **Wired connections:** an unplugged network cable cannot be told apart from a switch or modem that has lost power; both look like a disconnected cable to Windows. An Ethernet cable should only be marked as direct cable evidence when there is no UPS-powered switch between the device and the computer.
 - **Same network name:** devices sharing the same Wi-Fi SSID can be distinguished by setting the optional **BSSID** field in **My Devices**. When BSSID is left empty, any transmitter broadcasting that SSID counts.
-- **Windows 11 location permissions:** newer Windows 11 builds may require location access for Wi-Fi BSS queries depending on system policy; if denied, PowerGuard logs `PG2002` and relies on network replies and direct cable signals instead.
+- **Windows 11 location permissions:** newer Windows 11 builds may require location access for Wi-Fi BSS queries depending on system policy; if denied, PowerGuard logs `PG2002` and relies on network replies and direct cable signals instead. If every device is watched only by its Wi-Fi broadcast, no device can then be checked and an outage cannot be detected (`PG2015`), except when the computer was connected to such a network and loses that connection. If it is then connected again, to whichever network, the outage is taken back, because Windows does not name the network.
+- **Leaving home without sleep:** if the computer is carried out of range of the home network while it is awake, this looks like an outage, and the warning is shown. After sleep or hibernation, protection waits for a watched device first.
+- **Another network at home:** while the computer is connected to a network that is not the home network, such as a phone, an outage is recognized by the home network going off the air. An access point that runs on the UPS, or a neighbour's network with the same name, hides it.
+- **Open data files:** every user can read the settings file and the event log. A program that keeps one of them open and locked delays an update, a change of the settings (`PG2204`) or the writing of events until it closes the file. Protection continues with the settings in effect.
+- **State after a crash:** the priority of a network adapter that is changed for a backup network is restored when the service stops or starts. If the adapter is unplugged at that moment, it is restored when the adapter is back and the service runs.
 - **Startup delay trade-off:** a shorter startup delay increases the risk that a computer which starts before the modem shuts itself down again. A longer delay increases the risk that protection is not yet active when a second outage follows soon after startup.
 
 ## Privacy

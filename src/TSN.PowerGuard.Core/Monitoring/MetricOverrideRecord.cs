@@ -78,8 +78,8 @@ namespace TSN.PowerGuard.Monitoring
             if (string.IsNullOrWhiteSpace(adapterId))
                 return null;
             var index = json[_interfaceIndexKey] != null && json[_interfaceIndexKey].TryGetInt32(out var parsedIndex) ? parsedIndex : 0;
-            var autoMetric = json[_originalAutoKey] != null && json[_originalAutoKey].TryGetBoolean(out var parsedAuto) && parsedAuto;
-            var metric = json[_originalMetricKey] != null && json[_originalMetricKey].TryGetInt32(out var parsedMetric) ? parsedMetric : 0;
+            if (json[_originalAutoKey] == null || !json[_originalAutoKey].TryGetBoolean(out var autoMetric) || json[_originalMetricKey] == null || !json[_originalMetricKey].TryGetInt32(out var metric))
+                return null;
             return new MetricOverrideRecord(adapterId.Trim(), index, autoMetric, metric);
         }
         /// <summary>Determines whether two records represent the same adapter metric state.</summary>

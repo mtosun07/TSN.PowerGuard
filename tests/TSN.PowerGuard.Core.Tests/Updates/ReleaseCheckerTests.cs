@@ -43,6 +43,8 @@ namespace TSN.PowerGuard.Tests.Updates
             Assert.IsFalse(unsignedUp);
             var httpUri = "{\"tag_name\":\"v2.0.0\",\"assets\":[{\"name\":\"TSN.PowerGuard-2.0.0-Setup.exe\",\"browser_download_url\":\"http://example.com/setup-Setup.exe\"},{\"name\":\"TSN.PowerGuard-2.0.0-Setup.exe.sig\",\"browser_download_url\":\"https://example.com/setup-Setup.exe.sig\"}]}";
             Assert.IsFalse(ReleaseChecker.TryParseLatestRelease(httpUri, new Version(1, 0, 0), out _, out _));
+            var invalidName = "{\"tag_name\":\"v2.0.0\",\"assets\":[{\"name\":\"TSN|2.0.0-Setup.exe\",\"browser_download_url\":\"https://example.com/setup-Setup.exe\"},{\"name\":\"TSN|2.0.0-Setup.exe.sig\",\"browser_download_url\":\"https://example.com/setup-Setup.exe.sig\"}]}";
+            Assert.IsFalse(ReleaseChecker.TryParseLatestRelease(invalidName, new Version(1, 0, 0), out _, out _));
         }
         [TestMethod]
         public void VerifyFileSha256_ValidAndTamperedFile_MatchesExpectedResult()
