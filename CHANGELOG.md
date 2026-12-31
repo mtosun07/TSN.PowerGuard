@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.1] - 2026-12-31
+
+### Changed
+
+- The terms of use, the privacy texts and the README were revised. The order in which the texts apply is stated in the terms.
+- The outage warning says that unsaved data or work can be lost, and the setting for closing programs by force says the same.
+- The known risks name four more situations: a warning that cannot be seen because no user is signed in or the screen is locked, answers by every signed-in user, a computer taken away from the home network, and a computer that does not start again by itself.
+
+### Fixed
+
+- After "I will shut down myself", the small window and the event log (`PG1038`) said that the computer would not be shut down automatically. They now say that the warning can return and that the computer is shut down or hibernated if it is not answered.
+- The final warning at the UPS limit, its button and the event log (`PG1044`) said that no automatic shutdown would follow after it was stopped. Only the UPS limit is cancelled; the warning returns if the small window is closed.
+- After an update, the service does not try to open the application in the Windows session of the services.
 ## [2.6.0] - 2026-12-23
 
 ### Security
@@ -273,6 +286,7 @@ First public release.
 - English and Turkish user interface with separate language files.
 - Setup program in English and Turkish for Windows 7 SP1, Windows 8.1, Windows 10 and Windows 11.
 
+[2.6.1]: ../../releases/tag/v2.6.1
 [2.6.0]: ../../releases/tag/v2.6.0
 [2.5.1]: ../../releases/tag/v2.5.1
 [2.5.0]: ../../releases/tag/v2.5.0

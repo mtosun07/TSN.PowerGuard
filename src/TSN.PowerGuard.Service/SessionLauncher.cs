@@ -30,6 +30,7 @@ namespace TSN.PowerGuard.Service
         private const string _arguments = "--tray";
         private const string _desktop = @"winsta0\default";
         private const string _noSession = "no active session";
+        private const int _servicesSession = 0;
 
         private readonly IpcServer _server;
         private readonly string _applicationPath;
@@ -92,7 +93,7 @@ namespace TSN.PowerGuard.Service
         public void Reopen(IReadOnlyList<int> sessions)
         {
             var connected = _server.Sessions;
-            foreach (var session in GetSessions(NativeMethods.ActiveSessionState, NativeMethods.DisconnectedSessionState).Where(x => sessions.Contains(x) && !connected.Contains(x)))
+            foreach (var session in GetSessions(NativeMethods.ActiveSessionState, NativeMethods.DisconnectedSessionState).Where(x => x != _servicesSession && sessions.Contains(x) && !connected.Contains(x)))
                 TryStart(session, out _);
         }
         public bool TryPresent(out string reason)

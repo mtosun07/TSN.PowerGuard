@@ -4,7 +4,7 @@
 
 # TSN PowerGuard
 
-**Safe automatic shutdown for Windows computers on a basic UPS that has no data connection.**
+**Automatic shutdown for Windows computers on a basic UPS that has no data connection.**
 
 [![Latest release](https://img.shields.io/github/v/release/mtosun07/TSN.PowerGuard?label=release)](../../releases/latest)
 [![Build](https://github.com/mtosun07/TSN.PowerGuard/actions/workflows/build.yml/badge.svg?branch=main)](../../actions/workflows/build.yml)
@@ -17,7 +17,7 @@
 
 </div>
 
-Many low-cost UPS units keep a computer running during a power cut but cannot tell Windows that mains power is gone, so the computer keeps running until the battery is empty and then loses power abruptly. TSN PowerGuard detects the outage indirectly over the local network and shuts the computer down cleanly while the battery still has charge.
+Many low-cost UPS units keep a computer running during a power cut but cannot tell Windows that mains power is gone, so the computer keeps running until the battery is empty and then loses power abruptly. TSN PowerGuard detects the outage indirectly over the local network and shuts the computer down.
 
 - **No special hardware:** the modem, a repeater, a camera or another device that is plugged into the wall shows whether there is power.
 - **Time to react:** a full-screen warning counts down before the shutdown and can be stopped.
@@ -32,7 +32,7 @@ Many low-cost UPS units keep a computer running during a power cut but cannot te
 > [!IMPORTANT]
 > The watched devices must be plugged into the wall and **not** into the UPS. Before relying on the program, [try it on your own setup](#before-relying-on-it).
 
-**Terms of use and privacy:** each version has its own terms, shown by its setup ([current version](installer/VersionTerms.txt), [Türkçe](installer/VersionTerms.tr.txt)); the [general terms of use](TERMS.md) ([Türkçe](TERMS.tr.md)) apply to every version in their current form. The program sends no data to the developer; see [Privacy](#privacy).
+**Terms of use and privacy:** the setup shows the terms of its version ([current version](installer/VersionTerms.txt), [Türkçe](installer/VersionTerms.tr.txt)); the current [general terms of use](TERMS.md) ([Türkçe](TERMS.tr.md)) apply to every version. The program sends no data to the developer; see [Privacy](#privacy).
 
 ## Contents
 
@@ -69,7 +69,7 @@ flowchart TD
     M --> U[UPS]
     U --> C["Computer with PowerGuard"]
     D -. "network reply or Wi-Fi broadcast" .-> C
-    C -->|"no signal for 90 s"| W["60 s warning,<br>then safe shutdown"]
+    C -->|"no signal for 90 s"| W["60 s warning,<br>then shutdown"]
 ```
 
 PowerGuard runs two independent watchers:
@@ -82,7 +82,7 @@ PowerGuard runs two independent watchers:
 | At least one watched device responds (network, fresh Wi-Fi or direct cable) | Mains power is on | None |
 | Computer switched to another Wi-Fi network; a watched device's Wi-Fi broadcast is still seen | Mains power is on | None, logged once (`PG2001`); dependent devices marked "currently unknown" |
 | No device can be checked, and nothing points to an outage: devices are watched only by their Wi-Fi broadcasts and Windows does not allow scanning, or the computer is on another network while the home network is still on the air | Unknown | None, logged once (`PG2015`); protection stays active |
-| No power signal after a full check (`OutageSeconds`, default `90 s`) | Power outage suspected | Warning window (`WarningSeconds`, default `60 s`) and safe shutdown |
+| No power signal after a full check (`OutageSeconds`, default `90 s`) | Power outage suspected | Warning window (`WarningSeconds`, default `60 s`) and shutdown |
 | Internet check fails (when enabled) | Internet access lost | Notify only (default) or try next network in **My Networks** (`1 / 5 / 15 min` backoff if none works) |
 
 ### What happens in an outage
@@ -94,10 +94,10 @@ With the default **Balanced** settings (`90 s` wait / `60 s` countdown):
 3. At least one full check must finish, and no signal is seen for **90 seconds** → a full-screen warning appears in the signed-in user's session, with short beeps at normal volume. The wait is counted from the first full check without a signal, which finishes about **25–35 seconds** after the power is cut, so the warning appears about **threshold + 25–35 seconds** (with the defaults, about 2 minutes) after the cut.
 4. The warning lasts **60 seconds**. During this time the user can:
    - **report a false alarm:** the warning and the shutdown are paused for a chosen number of minutes. The devices are still watched. The pause ends as soon as a watched device confirms mains power again (`PG1051`), for example when a modem that was restarting is back, so that a real outage later on is acted upon. Otherwise it ends when its time is up or when the computer restarts, whichever comes first; the outage count then starts from zero;
-   - **choose "I will shut down myself":** the countdown and the beeps stop and the warning becomes a small window in the bottom-right corner of the screen, so that open work can be saved first. The small window can be moved and minimized, and it closes by itself when the power returns. While the outage goes on, the full warning with its countdown comes back every **2 minutes** (`ManualReminderSeconds`), counted from the choice or from closing the small window, also when the small window is still open. Each reminder can be answered in the same way; a reminder that nobody answers ends in a shutdown, so a forgotten shutdown cannot drain the UPS battery. See [Reminders](#reminders-after-i-will-shut-down-myself);
+   - **choose "I will shut down myself":** the countdown and the beeps stop and the warning becomes a small window in the bottom-right corner of the screen, so that open work can be saved first. The small window can be moved and minimized, and it closes by itself when the power returns. While the outage goes on, the full warning with its countdown comes back every **2 minutes** (`ManualReminderSeconds`), counted from the choice or from closing the small window, also when the small window is still open. Each reminder can be answered in the same way; a reminder that nobody answers ends in a shutdown. See [Reminders](#reminders-after-i-will-shut-down-myself);
    - **shut the computer down at once.**
 5. If any watched device gives a positive signal during the warning, the shutdown is cancelled.
-6. Otherwise the computer shuts down cleanly. By default, programs that block the shutdown are closed by force, so that the shutdown cannot stall while the battery runs down. With **Hibernate instead of shutting down** (off by default), the computer hibernates instead; see [Hibernation](#hibernation).
+6. Otherwise the computer is shut down. By default, programs that block the shutdown are closed by force; unsaved work in them is lost. With **Hibernate instead of shutting down** (off by default), the computer hibernates instead; see [Hibernation](#hibernation).
 7. If the computer is still running and no watched device responds 2 minutes after the shutdown or hibernation was requested (30 seconds if Windows refused to start the shutdown), the outage count does not start again: the shutdown is requested again at once, programs are closed by force even when **Force programs to close** is off, and hibernation is not tried again (`PG1050`).
 
 **Shutdown at the UPS limit (optional, off by default):** after "I will shut down myself", the computer can still be shut down shortly before the UPS runtime is used up. A final warning with a countdown is shown first. It can be stopped; the UPS limit is then no longer applied during that outage. The limit is counted from the first sign of the outage, also when a pause was chosen in between.
@@ -111,7 +111,7 @@ With the default **Balanced** settings (`90 s` wait / `60 s` countdown):
 
 ### Hibernation
 
-**Hibernate instead of shutting down** (`HibernateInsteadOfShutdown`, under **Settings** → **Advanced**, off by default) makes PowerGuard hibernate the computer instead of shutting it down: Windows writes everything that is open to the disk and turns off, and open programs and unsaved documents come back when the computer is started again.
+**Hibernate instead of shutting down** (`HibernateInsteadOfShutdown`, under **Settings** → **Advanced**, off by default) makes PowerGuard hibernate the computer instead of shutting it down: Windows writes everything that is open to the disk and turns off, and open programs and unsaved documents come back when the computer is started again. If the battery runs out before this is finished, unsaved data is lost.
 
 - Hibernation must be turned on in Windows. In a command window opened as administrator: `powercfg /hibernate on`; `powercfg /a` shows whether it is available.
 - If hibernation is not available, the computer is shut down instead (`PG2013`). If Windows does not start it, the computer is also shut down (`PG2014`). A successful start is logged as `PG2012`.
@@ -187,7 +187,7 @@ A backup device or internet link is only useful during a power cut if it keeps w
 Get-FileHash .\TSN.PowerGuard-*-Setup.exe -Algorithm SHA256
 ```
 
-From version 2.2.0, the setup file is built on GitHub Actions from the tagged source and carries a build provenance attestation; see [Verifying a release build](#verifying-a-release-build). The safest way, however, is to [build the program from source](#building-from-source) after reading the code.
+From version 2.2.0, the setup file is built on GitHub Actions from the tagged source and carries a build provenance attestation; see [Verifying a release build](#verifying-a-release-build). The program can also be [built from source](#building-from-source).
 
 The setup:
 
@@ -412,6 +412,7 @@ The description is written in the language selected at that moment, so the file 
 | `%ProgramData%\TSN.PowerGuard\state.json` | Active pauses (and whether a pause ends when power returns), temporary woken adapter state, and the original priority of network adapters whose priority is changed temporarily |
 | `%ProgramData%\TSN.PowerGuard\sessions.json` | While the service is stopped: the Windows sessions in which the application was running, so that it can be started there again after an update |
 | `%LOCALAPPDATA%\TSN.PowerGuard\update.json` | Per user: the time of the last automatic update check and the last announced version |
+| `%TEMP%\TSN.PowerGuard.Update` | Per user: the setup file downloaded for an update, kept until the next download |
 
 The data folder can be read by every user and written only by the system and by administrators; `config.last.json` can be read only by them as well. At every update, the setup creates a new folder with these permissions, copies the files listed above into it, exchanges the two folders in one step and removes the old one. Other files are not copied; if there are any, the old folder is kept under another name, and the setup shows its name. If the folder or a file in it is open in another program, the setup stops before it changes anything. It also stops if neither `config.json` nor its copy can be taken over, for example because the file is a link, so that no update loses the settings. A folder at that place that does not belong to an administrator, or that is a link to another place, is renamed and not used. The service checks the folder in the same way whenever it reads or writes it, creates it with these permissions if it is missing, and does not use one that fails the check (`PG2207`); running the setup again renews the folder. Changing the permissions of the folder so that other accounts can write to it has the same effect. The application talks to the service over a local named pipe that cannot be reached from the network; who may do what is described under [Security model](#security-model).
 
@@ -480,7 +481,7 @@ From version 2.4.3, the application installs an update only if the developer sig
 
 ## Building from source
 
-The setup file is not code-signed. Building the program yourself from the source code is safer than running a downloaded setup file: the program is made from code that can be read before it is compiled, and no trust is needed in the computer or the account that built the downloaded file. A setup file built on the same computer also carries no "downloaded from the internet" mark, so SmartScreen does not show its notice.
+The program and its setup file can be built from the source code. The setup file is not code-signed. A setup file built on the same computer carries no "downloaded from the internet" mark, so SmartScreen does not show its notice.
 
 ### Requirements
 
@@ -501,7 +502,7 @@ In PowerShell:
 ```powershell
 git clone https://github.com/mtosun07/TSN.PowerGuard.git
 cd TSN.PowerGuard
-git checkout v2.6.0
+git checkout v2.6.1
 dotnet build TSN.PowerGuard.sln -c Release
 dotnet test TSN.PowerGuard.sln -c Release --no-build
 & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\TSN.PowerGuard.iss
@@ -519,7 +520,7 @@ Run the setup file as described under [Installation](#installation). It replaces
 From version 2.2.0, the setup file of a release is built by the `Release` workflow on a GitHub-hosted runner when the version tag is pushed. The workflow runs the tests, builds the setup file in a separate job that runs no tests and uses no third-party packages, and records in a third job a signed [build provenance attestation](https://docs.github.com/en/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds) for the setup file. With the [GitHub CLI](https://cli.github.com/) (signed in with any GitHub account, `gh auth login`):
 
 ```powershell
-gh attestation verify .\TSN.PowerGuard-2.6.0-Setup.exe --repo mtosun07/TSN.PowerGuard --signer-workflow mtosun07/TSN.PowerGuard/.github/workflows/release.yml
+gh attestation verify .\TSN.PowerGuard-2.6.1-Setup.exe --repo mtosun07/TSN.PowerGuard --signer-workflow mtosun07/TSN.PowerGuard/.github/workflows/release.yml
 ```
 
 A successful check shows that the file is exactly the one that the workflow of this repository built, and from which commit and tag. It does not show that the code is free of faults; that is what reading the code and building it yourself are for. Every push and pull request is also built and tested by the `Build` workflow. Setup files of versions before 2.2.0 were built locally and have no attestation.
@@ -539,7 +540,7 @@ For development, the service can be run in a console window with `TSN.PowerGuard
 ## Limitations
 
 - **Trust in the local network:** a device that is watched only by its network replies counts as without power when the replies do not arrive, whatever the reason. Someone with access to the local network could therefore cause a false alarm, and a shutdown if nobody answers the warning. A second kind of evidence makes this harder: enable **Check whether its Wi-Fi network is visible** for a device with its own Wi-Fi, or watch a device that is directly connected by cable. Use PowerGuard only on a network whose users are trusted.
-- **Windows 7 and 8.1:** the program uses only interfaces that exist since Windows 7, but it has not been run on Windows 7 or Windows 8.1. Compatibility with these systems rests on code review.
+- **Windows 7 and 8.1:** the program has not been tested on Windows 7 and Windows 8.1.
 - **Signed-out sessions:** if no user is signed in, the warning window cannot be shown; the shutdown still happens.
 - **Locked screen:** if the screen is locked, the window stays behind the lock screen; the beeps can still be heard.
 - **Short outages:** if power returns after the computer has shut down but before the UPS battery runs out, the computer stays off, because its power supply never lost power. The BIOS "restore on AC power loss" option does not help in this case. A scheduled BIOS wake-up (RTC alarm) can be used instead.
@@ -556,20 +557,20 @@ For development, the service can be run in a console window with `TSN.PowerGuard
 
 TSN PowerGuard sends no data to the developer. There is no account, telemetry or advertising, and the developer runs no server for it.
 
-To work, the program reads the names, IP addresses and hardware (MAC) addresses of devices on the local network, the names, transmitter addresses (BSSID) and signal strength of every Wi-Fi network in range, and the names of the Wi-Fi networks saved on the computer. In some cases this can be personal data. The settings, the selected devices and networks, the learned hardware addresses of the watched devices (with the name and BSSID of the Wi-Fi network on which they were seen, or the adapter identifier of a wired connection) and the event log are kept only on this computer (`%ProgramData%\TSN.PowerGuard`); every user of the computer can read that folder, only administrators can change it. The uninstaller asks whether to delete the folder; a silent uninstall keeps it. Use the program only on networks that you own or are authorised to scan.
+To work, the program reads the names, IP addresses and hardware (MAC) addresses of devices on the local network, the names, transmitter addresses (BSSID) and signal strength of every Wi-Fi network in range, and the names of the Wi-Fi networks saved on the computer. The settings; the names and addresses of the selected devices and networks; the names of networks marked as home or not home; the learned hardware addresses of the watched devices with the name and transmitter address of the Wi-Fi network on which they were seen (for a wired connection, the identifier of the network adapter); working state such as pauses, network adapters and Windows session numbers; and the event log are kept only on this computer (`%ProgramData%\TSN.PowerGuard`). The log can contain the names of networks the computer was connected to and the names and addresses of watched devices. Every user of the computer can read this folder (except the settings copy `config.last.json`); only administrators can change it. The uninstaller asks whether to delete the folder; a silent uninstall keeps it. Use the program only on networks that you own or are authorised to scan.
 
 The program makes these connections:
 
-- **Local network:** the selected devices are pinged and the Wi-Fi broadcasts in range are scanned. When a watched device whose hardware address has been learned no longer answers at its address, the program looks for it on the local network: it pings every address of the computer's subnet once, **at most 254 addresses** (on a network larger than /24, only the /24 block of the computer's own address), 64 at a time with a 500 ms timeout; no new ping is started after **10 seconds**. Windows learns the hardware addresses of the devices that way, and the device is found again by its hardware address. While the device stays missing, the sweep is repeated after 5 and 15 minutes and then at most once an hour. The same sweep runs when devices are searched in the setup wizard or in **Add device**. To find a device's name, queries are sent to the devices themselves (mDNS, UPnP) and a name query is sent to the modem; Windows is asked as well, but only when every DNS server it uses is on the local network. Whether the modem passes a query on to its own DNS server is outside the program's control.
+- **Local network:** the selected devices are pinged and the Wi-Fi broadcasts in range are scanned. When a watched device whose hardware address has been learned no longer answers at its address, the program looks for it on the local network: it pings every address of the computer's subnet once, **at most 254 addresses for each IPv4 address of the computer** (on a network larger than /24, only the /24 block of the computer's own address), 64 at a time with a 500 ms timeout; no new ping is started after **10 seconds**. Windows learns the hardware addresses of the devices that way, and the device is found again by its hardware address. While the device stays missing, the sweep is repeated after 5 and 15 minutes and then at most once an hour. The same sweep runs when devices are searched in the setup wizard or in **Add device**. To find a device's name, queries are sent to the devices themselves (mDNS, UPnP) and a name query is sent to the modem; Windows is asked as well, but only when every DNS server it uses is on the local network. Whether the modem passes a query on to its own DNS server is outside the program's control.
 - **Internet check:** when on, pings to `1.1.1.1` (Cloudflare), `8.8.8.8` (Google) and `9.9.9.9` (Quad9), changeable in Settings. These servers see the public IP address of the connection; no other user information is sent.
-- **Updates:** the application of an administrator asks GitHub for the latest release on its own, at every start of the application (default) or once a week, as set in **Check for a new version** (`UpdateCheck`); with the setting off, GitHub is contacted only when **Check for updates** is clicked. The time of the last automatic check and the last announced version are kept per user in `%LOCALAPPDATA%\TSN.PowerGuard\update.json`. The setup file and its signature file are downloaded from GitHub's servers only when the download button is clicked. GitHub sees the public IP address of the connection, the program name and the version; GitHub's own privacy terms apply. The links in the **About** tab open in the web browser.
+- **Updates:** the application of an administrator asks GitHub for the latest release on its own, at every start of the application (default) or once a week, as set in **Check for a new version** (`UpdateCheck`), and repeats a failed check once an hour; with the setting off, GitHub is contacted only when **Check for updates** is clicked. The time of the last automatic check and the last announced version are kept per user in `%LOCALAPPDATA%\TSN.PowerGuard\update.json`. The setup file and its signature file are downloaded from GitHub's servers only when the download button is clicked. GitHub sees the public IP address of the connection, the program name and the version; GitHub's own privacy terms apply. The links in the **About** tab open in the web browser.
 
 ## Support the project
 
-TSN PowerGuard is free. A donation is voluntary and unlocks no additional features. Donations can be made on [GitHub Sponsors](https://github.com/sponsors/mtosun07). The **Donate** button in the **About** tab opens that page.
+Donations are voluntary and give no right to any feature, support or service. They can be made on [GitHub Sponsors](https://github.com/sponsors/mtosun07). The **Donate** button in the **About** tab opens that page.
 
 ## License
 
 [MIT](LICENSE). Copyright (c) 2026 Mustafa Tosun ([www.mustafatosun.net](https://www.mustafatosun.net)).
 
-Each version has its own terms, which the setup shows for acceptance and installs as `TERMS.txt` ([current version](installer/VersionTerms.txt), [Türkçe](installer/VersionTerms.tr.txt)); they list the known risks and the connections of that version and are not changed later. Before an update is installed from the **About** tab, the terms of the new version are linked and must be accepted. The [general terms of use](TERMS.md) ([Türkçe](TERMS.tr.md)) describe the principles shared by every version; they apply to every version in their current form, and checking the current text is the responsibility of the user. None of these texts limits a right that the license grants. If they conflict, the [LICENSE](LICENSE) file prevails, then the terms of the version, then the general terms.
+The setup shows the terms of its version for acceptance and installs them as `TERMS.txt` ([current version](installer/VersionTerms.txt), [Türkçe](installer/VersionTerms.tr.txt)). Before an update is installed from the **About** tab, the terms of the new version are linked and must be accepted. The current [general terms of use](TERMS.md) ([Türkçe](TERMS.tr.md)) apply to every version and to past use; checking them is the responsibility of the user. None of these texts limits a right that the license grants. If they conflict, the [LICENSE](LICENSE) file prevails, then the current general terms, then the terms of the version.

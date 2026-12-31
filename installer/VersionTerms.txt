@@ -1,13 +1,13 @@
-﻿Terms of Use of TSN PowerGuard 2.6.0
+﻿Terms of Use of TSN PowerGuard 2.6.1
 ====================================
 
-These are the terms of version 2.6.0 of TSN PowerGuard ("the Software"). They are shown by the setup for acceptance and installed with the Software. "The developer" is the copyright holder named in the LICENSE.txt file.
+These are the terms of version 2.6.1 of TSN PowerGuard ("the Software"). They are shown by the setup for acceptance and installed with the Software. "The developer" is the copyright holder named in the LICENSE.txt file.
 
 IMPORTANT: The Software should not be used in systems where a power loss or an unexpected shutdown could cause injury, death or serious damage. Examples are medical devices, life support, industrial control and safety systems.
 
-1. License, general terms and order: The Software is offered free of charge under the MIT License (LICENSE.txt in the program folder). Nothing in these terms limits any right that license grants; if they conflict, the license prevails. The general terms of use of the Software apply to every version, including this one, in their current form: https://github.com/mtosun07/TSN.PowerGuard/blob/main/TERMS.md. They may be updated at any time; checking the current text is the responsibility of the user. This text is delivered with this version and is not changed later. If it conflicts with the general terms, this text prevails.
+1. License, general terms and order: The Software is offered under the MIT License (LICENSE.txt in the program folder); nothing in these terms limits any right that license grants. The general terms of use apply to every version, including this one, in their current form: https://github.com/mtosun07/TSN.PowerGuard/blob/main/TERMS.md. Checking the current text is the responsibility of the user. If there is a conflict, the license prevails, then the current general terms, then this text.
 
-2. Warranty and liability: The Software is provided "as is", without warranty of any kind. To the fullest extent permitted by applicable law, the developer and the contributors are not liable for any damage, loss or claim arising from the use of the Software or the inability to use it. Liability and rights that the law does not allow to be limited remain unaffected; examples are liability for intent and gross negligence, and the mandatory rights of consumers.
+2. Warranty and liability: The Software is provided "as is", without warranty of any kind. To the fullest extent permitted by applicable law, the developer and the contributors are not liable for any damage, loss or claim arising from the use of the Software or the inability to use it; these, including claims of third parties, are borne by the user.
 
 3. Known risks of this version: Including, but not limited to:
    - A false alarm or a missed outage, for example when a watched device is plugged into the UPS or the network setup has changed.
@@ -16,27 +16,31 @@ IMPORTANT: The Software should not be used in systems where a power loss or an u
    - The UPS runtime entered is an estimate and becomes shorter as the battery ages. The shutdown, and hibernation even more, may come too late.
    - While protection is paused (at most one week) or turned off, an outage is not acted upon.
    - While no watched device can be checked, for example because Windows does not allow Wi-Fi scanning, or because the computer is connected to another network while the home network is still on the air, no warning is given; an outage in that time can be missed.
+   - If no user is signed in or the screen is locked, the warning may not be seen; the computer is still shut down.
+   - Every signed-in user can answer a warning.
+   - Taking the computer away from the home network while it is on can cause a false alarm.
+   - A computer that was shut down may not start again by itself when the power returns.
    - Changes in Windows, in network devices or in their settings can affect the behaviour.
 
    Before relying on the Software, test mode should be used, followed by a real test with the UPS unplugged from the wall.
 
 4. Privacy in this version: The Software sends no data to the developer. There is no account, telemetry or advertising, and the developer runs no server for it.
 
-   What is read (in some cases this can be personal data):
+   What is read:
    - The IP address, the hardware (MAC) address and, if available, the name of devices on the local network.
    - The name, transmitter address (BSSID) and signal strength of every Wi-Fi network in range, including those of neighbours.
    - The names of the Wi-Fi networks saved on this computer.
 
-   What is kept: the settings, the names and addresses of the selected devices and networks, the learned hardware addresses of the watched devices with the name and transmitter address of the Wi-Fi network on which they were seen (for a wired connection, the identifier of the network adapter), and the event log. They are kept only on this computer, in the folder %ProgramData%\TSN.PowerGuard. For the automatic update check, the time of the last check and the last announced version are kept per user in %LOCALAPPDATA%\TSN.PowerGuard\update.json. Every user of this computer can read the folder; only administrators can change it. When the program is uninstalled, it asks whether to delete the folder; a silent uninstall keeps it.
+   What is kept: the settings; the names and addresses of the selected devices and networks; the names of networks marked as home or not home; the learned hardware addresses of the watched devices with the name and transmitter address of the Wi-Fi network on which they were seen (for a wired connection, the identifier of the network adapter); working state such as pauses, network adapters and Windows session numbers; and the event log. The log can contain the names of networks the computer was connected to and the names and addresses of watched devices. They are kept only on this computer, in the folder %ProgramData%\TSN.PowerGuard. Every user of this computer can read this folder (except the settings copy config.last.json); only administrators can change it. For the automatic update check, the time of the last check and the last announced version are kept per user in %LOCALAPPDATA%\TSN.PowerGuard\update.json. When the program is uninstalled, it asks whether to delete %ProgramData%\TSN.PowerGuard (together with the update check file of the user running the uninstaller); a silent uninstall keeps them.
 
    This version makes these connections:
-   - Local network: the selected devices are pinged and the Wi-Fi broadcasts in range are scanned. When a watched device whose hardware address has been learned no longer answers at its address, and when devices are searched in the setup wizard or in "Add device", every address of the local subnet is pinged once: at most 254 addresses, 64 at a time; no new ping is started after 10 seconds. While the device stays missing, the sweep is repeated after 5 and 15 minutes and then at most once an hour.
+   - Local network: the selected devices are pinged and the Wi-Fi broadcasts in range are scanned. When a watched device whose hardware address has been learned no longer answers at its address, and when devices are searched in the setup wizard or in "Add device", every address of the local subnet is pinged once: at most 254 addresses for each IPv4 address of the computer, 64 at a time; no new ping is started after 10 seconds. While the device stays missing, the sweep is repeated after 5 and 15 minutes and then at most once an hour.
    - Device names: name queries are sent to the devices themselves (mDNS, UPnP) and to the modem; Windows is asked as well, but only when every DNS server it uses is on the local network. Whether the modem passes a query on to its own DNS server is outside the Software's control.
    - Internet check: when on, 1.1.1.1 (Cloudflare), 8.8.8.8 (Google) and 9.9.9.9 (Quad9) are pinged; the addresses can be changed in Settings. These servers see the public IP address of the connection; no other user information is sent.
-   - Updates: for administrators, the application asks GitHub for the latest release on its own, at every start (default) or once a week, as set in "Check for a new version"; when that setting is off, GitHub is contacted only when "Check for updates" is clicked. A new version is announced in the notification area. The setup file is downloaded from GitHub's servers only when the download button is clicked. GitHub sees the public IP address of the connection, the program name and the version; GitHub's own privacy terms apply. The links in the About tab are opened in the web browser.
+   - Updates: for administrators, the application asks GitHub for the latest release on its own, at every start (default) or once a week, as set in "Check for a new version", and repeats a failed check once an hour; when that setting is off, GitHub is contacted only when "Check for updates" is clicked. A new version is announced in the notification area. The setup file is downloaded from GitHub's servers only when the download button is clicked. GitHub sees the public IP address of the connection, the program name and the version; GitHub's own privacy terms apply. The links in the About tab are opened in the web browser.
 
-   The Software should be used only on networks that belong to the user or that the user is authorised to scan. A person or organisation that uses the Software at work, or on a network with devices of other people, is responsible for handling this information lawfully.
+   The Software should be used only on networks that belong to the user or that the user is authorised to scan. The person or organisation that uses the Software is responsible for the information it reads and keeps, and for how that information is used.
 
-5. Severability: If any part of these terms is found invalid, the remaining parts stay in effect.
+5. Support: The developer has no obligation to provide support, maintenance, corrections or updates.
 
-Questions and problem reports: https://github.com/mtosun07/TSN.PowerGuard/issues
+6. Severability: If any part of these terms is found invalid, the remaining parts stay in effect.
